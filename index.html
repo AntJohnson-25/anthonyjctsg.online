@@ -12,13 +12,15 @@
     <meta name="theme-color" content="#080c16">
     <link rel="canonical" href="https://anthonyjctsg.online/">
 
-    <!-- Seasonal theme: Christmas runs Dec 1 to Dec 31 and switches itself off on
-         Jan 1 (nothing to revert). ?season=winter previews it any day, ?season=off
-         hides it. Set here in the head so the colours are right on the first paint. -->
+    <!-- Seasonal theme: Christmas runs Dec 1 through New Year's Day and switches
+         itself off on Jan 2 (nothing to revert). ?season=winter previews it any day,
+         ?season=off hides it. Set here in the head so the colours are right on the
+         first paint. -->
     <script>
         (function () {
-            var q = /[?&]season=([a-z]+)/.exec(location.search), s = q ? q[1] : null;
-            if (s === 'winter' || (!s && new Date().getMonth() === 11)) { document.documentElement.classList.add('winter'); }
+            var q = /[?&]season=([a-z]+)/.exec(location.search), s = q ? q[1] : null,
+                d = new Date(), m = d.getMonth();
+            if (s === 'winter' || (!s && (m === 11 || (m === 0 && d.getDate() === 1)))) { document.documentElement.classList.add('winter'); }
         }());
     </script>
 

@@ -1,7 +1,7 @@
 // Christmas on the arcade: a string of twinkling lights along the top, snow that
 // never stops falling, a cold moon, snowbanks along the bottom and two wreaths,
 // all in the fixed background layer (.liquid-bg), behind the cards and text.
-// Only when <html> has the "winter" class (set in the head: December, or
+// Only when <html> has the "winter" class (set in the head: Dec 1 to Jan 1, or
 // ?season=winter); otherwise this does nothing. Styles are in index.html. The
 // crystal shape matches winter.js on anthonyjctsg.com and ctsg-htx.com, but this
 // copy keeps the snow falling (the arcade background always moves).
