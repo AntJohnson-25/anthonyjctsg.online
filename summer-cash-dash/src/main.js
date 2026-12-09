@@ -93,7 +93,9 @@ function makePlayer() {
   syncRides();
 }
 // Where the kid sits on each Meshy ride, in the ride's frame (nose +z): x across (+ = the kid's left), z along.
-const RIDE = { golfcart: { g: "kart", x: 0.34, z: -0.15 }, ebike: { g: "bike", x: 0, z: -0.12 } };
+// 2026-12-09: golf cart measured from the GLB: seat cushion top ~0.75 up, centred ~0.3 behind the middle; the wheel is
+// on +x (the kid's left), so the kid sits there.
+const RIDE = { golfcart: { g: "kart", x: 0.34, z: -0.32 }, ebike: { g: "bike", x: 0, z: -0.12 } };
 function meshyRide(id) {
   const R = RIDE[id], grp = rides[R.g];
   if (!grp || grp.userData.meshy) return;
@@ -152,7 +154,9 @@ function syncRides() {
   // a real character sits (the Mixamo "seated" clip) with the hips at seat height; the stand-in just moves
   const hero = !!player.hero;
   if (player.hold) { player.holding = kart || bike ? "seated" : null; player.hold(player.holding); }
-  const lift = hero ? (kart ? -0.05 : bike ? 0.35 : 0) : kart ? -0.35 : bike ? 0.35 : 0;
+  // in the cart: the seated clip's hips sit ~0.3 x height off the ground; lift them onto the 0.75 seat cushion
+  // (was -0.05: the kid sank into the seat and flickered through the cart as it moved)
+  const lift = hero ? (kart ? Math.max(0, 0.86 - 0.3 * (player.height || 1.8)) : bike ? 0.35 : 0) : kart ? 0.3 : bike ? 0.35 : 0;
   player.root.userData.lift = lift;
   if (rides.kart.parent === player.root) rides.kart.position.y = -lift;
   rides.bike.position.y = -lift;
@@ -572,4 +576,4 @@ setSky(11, "sunny");
 loadAudio().finally(() => { const ld = document.getElementById("loading"); if (ld) ld.remove(); SC.titleScreen(startGame); });
 requestAnimationFrame(frame);
 // for testing in the console
-window.SCD = { G, get S() { return S; }, E, start: startGame, frame, openJob };
+window.SCD = { G, get S() { return S; }, E, start: startGame, frame, openJob, enterCart, exitCart, Input };
