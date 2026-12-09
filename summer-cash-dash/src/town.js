@@ -39,6 +39,20 @@ function front(h) {
 }
 export const house = (id) => HOUSES.find((h) => h.id === id);
 
+// 2026-12-09: every house has a one-car garage on its inner side (towards the next-door house; the outer side is too
+// close to the sidewalk), front flush with the house, a short driveway to the sidewalk. The yard jobs: roses in the
+// front yard on the outer side, the back yard is the lawn to mow.
+// s = which way the front faces along z, dir = the OUTER side along x (the garage is at -dir).
+// Front yard: house front at h.z + s*3.5, sidewalk from h.z + s*6.7. Back yard: h.z - s*3.5 to the block's middle.
+export function yard(h) {
+  const s = h.face === "n" ? -1 : 1;
+  const cx = [-40, 0, 40].reduce((a, b) => (Math.abs(b - h.x) < Math.abs(a - h.x) ? b : a));
+  const dir = Math.sign(h.x - cx) || 1, hw = h.big ? 4.75 : 4;
+  const gw = 2.6, gd = 5.4, gfz = h.z + s * 3.5;
+  const gx = h.x - dir * (hw + gw / 2), gz = gfz - s * gd / 2;
+  return { s, dir, cx, gx, gz, gw, gd, gh: 2.7, gfz, walk: h.z + s * 6.7 };
+}
+
 // Everything else you can walk up to. x/z = where you stand to use it.
 export const SPOTS = {
   market: { name: "Corner Market", icon: "🛒", x: 0, z: -5.5 },

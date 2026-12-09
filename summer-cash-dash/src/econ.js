@@ -191,8 +191,9 @@ export function customer(price, drink, spotId, weather, recipe, ctx) {
 export const JOBS = {
   carwash: { name: "Wash the car", icon: "🧽", pay: 4 },
   mow: { name: "Mow the lawn", icon: "🌱", pay: 5 },
-  water: { name: "Water the flowers", icon: "🌻", pay: 3 },
-  dogwalk: { name: "Walk the dog", icon: "🐕", pay: 4 }
+  water: { name: "Water the roses", icon: "🌹", pay: 3 },
+  dogwalk: { name: "Walk the dog", icon: "🐕", pay: 4 },
+  garage: { name: "Tidy the garage", icon: "📦", pay: 5 }   // 2026-12-09
 };
 
 // ---------------------------------------------------------------- dreams

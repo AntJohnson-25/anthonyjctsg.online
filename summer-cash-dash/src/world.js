@@ -4,7 +4,7 @@
 // (yard-sale tables, flea stalls, lemonade stands, gifts to the town, dreams).
 import * as THREE from "three";
 import { Batch, GEO, vcMat, SURF } from "./batch.js";
-import { ROADS, EDGE, HOUSES, SPOTS, TREEHOUSE } from "./town.js";
+import { ROADS, EDGE, HOUSES, SPOTS, TREEHOUSE, yard } from "./town.js";
 import { clamp, lerp } from "./util.js";
 import { setupSun, makeSky, skyColors, makeLawnLife } from "./look.js";
 import { setVehicleEnvLevel } from "./vehicles.js";
@@ -334,6 +334,27 @@ function houseLot(B, h) {
   B.box(h.x - 1.2, 1.1, h.z + s * 6.75, 0.04, 0.3, 0.06, 0xe63946);
   tree(B, h.x + 2.6, h.z - s * 5.6, 0.9);
   box(h.x, h.z, w, d);
+  garage(B, h);
+}
+
+// 2026-12-09: a one-car garage beside the house (town.js yard()), door rolled up, an empty concrete floor inside
+// (the tidy-the-garage job fills it), a driveway out to the sidewalk. Colliders: the back and the two side walls.
+function garage(B, h) {
+  const Y = yard(h), { s, gx, gz, gw, gd, gh, gfz, walk } = Y, t = 0.18;
+  as(B, SURF.siding, () => {
+    B.box(gx, 0, gz - s * (gd / 2 - t / 2), gw, gh, t, h.wall);                                  // back wall
+    for (const sx of [-1, 1]) B.box(gx + sx * (gw / 2 - t / 2), 0, gz, t, gh, gd, h.wall);         // side walls
+  });
+  B.box(gx, gh, gz, gw + 0.4, 0.2, gd + 0.4, 0xffffff);                                            // eave
+  as(B, SURF.shingle, () => B.box(gx, gh + 0.2, gz, gw + 0.3, 0.25, gd + 0.3, h.roof));
+  B.box(gx, gh - 0.55, gfz - s * 0.12, gw - t * 2, 0.5, 0.12, 0xf1f3f5);                            // rolled-up door
+  B.box(gx, gh - 0.62, gfz + s * 0.02, gw, 0.12, 0.08, 0xffffff);                                  // header trim
+  as(B, SURF.concrete, () => {
+    B.flat(gx, gz, gw - t * 2, gd - t, 0xced4da, 0.04);                                            // floor
+    B.flat(gx, (gfz + walk) / 2, gw, Math.abs(walk - gfz) + 0.1, 0xdee2e6, 0.035);                 // driveway
+  });
+  for (const sx of [-1, 1]) box(gx + sx * (gw / 2 - t / 2), gz, t + 0.1, gd);
+  box(gx, gz - s * (gd / 2 - t / 2), gw, t + 0.1);
   sign(h.big ? "HOME" : h.name, h.big ? 2.2 : 2.6, 0.55, "#ffffff", "#3d405b", h.x - 1.4 + (h.big ? 0 : 0), 1.62, h.z + s * 6.92, FACE[h.face]).scale.set(0.42, 0.42, 1);
 }
 
@@ -696,6 +717,7 @@ function lawnLife(scene) {
     if (Math.abs(x) < 2 && z > -55 && z < -25) return false;         // park paths
     if (Math.abs(z + 40) < 2 && x > -15 && x < 15) return false;
     for (const h of HOUSES) if (Math.abs(x - h.x) < 1.2 && Math.abs(z - (h.z + (h.face === "n" ? -1 : 1) * 5.25)) < 2) return false;   // front paths
+    for (const h of HOUSES) { const Y = yard(h); if (Math.abs(x - Y.gx) < Y.gw / 2 + 0.3 && (z - (Y.gz - Y.s * Y.gd / 2)) * Y.s > -0.3 && (z - Y.walk) * Y.s < 0) return false; }   // garages + driveways
     return !solid(x, z, 0.5);
   };
   const tufts = [], flowers = [];

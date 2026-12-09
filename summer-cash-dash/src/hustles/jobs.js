@@ -1,5 +1,6 @@
 // Odd jobs: neighbours with a ❗ have one job each day; Grandma Lou always has one (a little less pay).
-// Mowing and watering are mini-games; washing the car and walking the dog happen out in the town (fieldjobs.js).
+// Every job happens out in the town (fieldjobs.js): wash the car, walk the dog, and (2026-12-09, replacing the tap
+// mini-games) mow the back lawn with a real mower, water the roses with the hose, tidy the garage.
 // Every job ends with a handshake with the client, then the pay.
 import { S, earn, sticker, emit, save } from "../state.js";
 import { JOBS } from "../econ.js";
@@ -11,13 +12,13 @@ import { G } from "../ctx.js";
 import { FIELD, startFieldJob, shakeHands } from "./fieldjobs.js";
 
 export const jobAt = (id) => S.daily.jobs.find((j) => j.house === id && !j.done);
-const GRANDMA_ORDER = ["water", "carwash", "mow", "dogwalk"];
-export const grandmaJob = () => (S.daily.grandmaJobs < 4 ? GRANDMA_ORDER[S.daily.grandmaJobs % 4] : null);
+const GRANDMA_ORDER = ["water", "carwash", "mow", "garage", "dogwalk"];
+export const grandmaJob = () => (S.daily.grandmaJobs < GRANDMA_ORDER.length ? GRANDMA_ORDER[S.daily.grandmaJobs] : null);
 
 export function openJob(houseId) {
   const isGrandma = houseId === "grandma";
   const hs = house(houseId);
-  if (G.job) { toast("Finish the job you're on first!", { icon: G.job.type === "dogwalk" ? "🐕" : "🧽" }); return; }
+  if (G.job) { toast("Finish the job you're on first!", { icon: (JOBS[G.job.type] || {}).icon || "🧽" }); return; }
   const type = isGrandma ? grandmaJob() : jobAt(houseId)?.type;
   // what Grandma Lou says as it opens: broke -> her $5, no job left -> thanks, else the offer
   const broke = isGrandma && S.wallet === 0 && !S.backpack.length && !S.daily.grandmaGift && S.supplies.cups === 0;

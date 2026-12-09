@@ -13,10 +13,15 @@ export const VEH = {
   schoolbus: { len: 12.6, nose: "-x" }, foodtruck: { len: 7.4, nose: "-x", w: 2.8 },
   golfcart: { len: 2.8, nose: "-x" }, ebike: { len: 1.75, nose: "-x" },
   // not a vehicle: Wrong Door's Meshy dog (no rig) for the dog-walking job, nose to tail ~0.8 m real x 1.3 here
-  dog: { len: 1.05, nose: "+z" }
+  dog: { len: 1.05, nose: "+z" },
+  // 2026-12-09 yard-job props (Meshy): len = the size along the nose axis. The mower's deck is at -x (handle at +x),
+  // so its nose (the deck) turns to +z: pushed ahead of the kid. The rest: len = depth front to back.
+  mower: { len: 1.7, nose: "-x" }, rosebush: { len: 1.15, nose: "+z" }, hosereel: { len: 0.6, nose: "+z" },
+  shelf: { len: 0.86, nose: "+z" }, box: { len: 0.5, nose: "+z" }
 };
 // matte bodies (the bus's chalky paint, the food truck's) vs the cars' clearcoat. [roughness, metalness]
-const FINISH = { schoolbus: [0.7, 0.1], foodtruck: [0.65, 0.1], golfcart: [0.55, 0.15], ebike: [0.5, 0.3], dog: [0.95, 0] };
+const FINISH = { schoolbus: [0.7, 0.1], foodtruck: [0.65, 0.1], golfcart: [0.55, 0.15], ebike: [0.5, 0.3], dog: [0.95, 0],
+  mower: [0.5, 0.25], rosebush: [0.9, 0], hosereel: [0.7, 0.05], shelf: [0.6, 0.4], box: [0.95, 0] };
 
 const models = {};
 const T = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5121: Uint8Array };

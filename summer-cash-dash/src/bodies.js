@@ -11,7 +11,9 @@ export const HEROES = [
   { id: "kid_f", sex: "f", h: 1.8, name: "Kid", icon: "👧" },
   { id: "kid_m", sex: "m", h: 1.8, name: "Kid", icon: "👦" },
   { id: "teen_f", sex: "f", h: 2.1, name: "Teen", icon: "👩" },
-  { id: "teen_m", sex: "m", h: 2.1, name: "Teen", icon: "👨" }
+  { id: "teen_m", sex: "m", h: 2.1, name: "Teen", icon: "👨" },
+  // 2026-12-09: the user's daughter (Meshy from her photo, rigged in Mixamo); the youngest hero, so a touch shorter
+  { id: "nala", sex: "f", h: 1.7, name: "Nala", icon: "👧" }
 ];
 export const heroDef = (id) => HEROES.find((x) => x.id === id) || TOWN[id] || null;
 // Townsfolk: the slimmed copies (tools/slim-char.mjs, ~5k triangles, 512 px skins). Grown-ups ~2.2 tall here.
@@ -26,8 +28,9 @@ for (const id of ["hoodie_m", "polo_m", "farmer_m"]) town(id + "_t", "m", 2.3);
 for (const h of HEROES) town(h.id + "_t", h.sex, h.h);
 // the shop-only bodies stay behind their counters (no second Coach Dan strolling past)
 const SHOP_ONLY = new Set(["auntie_f_t", "scrubs_f_t", "hoodie_m_t", "polo_m_t", "farmer_m_t"]);
-export const ADULTS = Object.keys(TOWN).filter((id) => !/^(kid|teen|elder)_/.test(id) && !SHOP_ONLY.has(id));
-export const YOUNG = HEROES.map((h) => h.id + "_t");
+export const ADULTS = Object.keys(TOWN).filter((id) => !/^(kid|teen|elder)_|^nala_/.test(id) && !SHOP_ONLY.has(id));
+// (Nala is the user's own child: she is only ever the player, never a random kid walking round town)
+export const YOUNG = HEROES.filter((h) => h.id !== "nala").map((h) => h.id + "_t");
 // Load every townsfolk body one after another in the background (first the ones in `first`), calling onEach(id) as
 // each arrives so the stand-ins can be swapped for it. A failed one is skipped (its stand-ins stay).
 export async function loadTown(onEach, first = []) {
@@ -37,7 +40,8 @@ export async function loadTown(onEach, first = []) {
     await new Promise((r) => setTimeout(r, 120));   // let a frame or two through between bodies
   }
 }
-const LOOPS = new Set(["m_idle", "m_walk", "m_run", "f_idle", "f_walk", "f_run", "dance_hiphop", "kneel", "bartend"]);
+const LOOPS = new Set(["m_idle", "m_walk", "m_run", "f_idle", "f_walk", "f_run", "dance_hiphop", "kneel", "bartend",
+  "box_idle", "box_walk", "pushing", "push", "pull_heavy", "moving_object"]);
 const BLEND = 0.2;
 
 const loading = {};
@@ -207,6 +211,9 @@ export class Body {
     this.base = { cl, t: t || 0 };
   }
   hold(key) { this.held = key || null; }
+  // 2026-12-09: a carry style that replaces idle/walk/run while it's set: { idle, walk, speed } (speed = the m/s the walk
+  // clip's feet match), e.g. pushing the mower or carrying a box. null = back to normal.
+  carry(style) { this.loco = style || null; }
   // a one-shot over whatever is playing; `to` cuts it short (seconds into the clip), e.g. the handshake's slow settle
   play(key, rate = 1, to) {
     const cl = this.M.clips[key];
@@ -218,7 +225,10 @@ export class Body {
   update(dt, speed = 0) {
     const M = this.M, x = this.sex;
     let key, rate = 1;
+    const L = this.loco;
     if (this.held && M.clips[this.held]) key = this.held;
+    else if (L && M.clips[L.walk] && speed >= 0.15) { key = L.walk; rate = Math.max(0.6, Math.min(1.8, speed / (L.speed || 2))); }
+    else if (L && M.clips[L.idle] && speed < 0.15) key = L.idle;
     else if (speed < 0.15) key = x + "_idle";
     // the stride is the clip's; this world is ~1.3x real size, so the feet are matched by eye
     else if (speed < 3.2) { key = x + "_walk"; rate = Math.max(0.7, Math.min(1.7, speed / 2.2)); }

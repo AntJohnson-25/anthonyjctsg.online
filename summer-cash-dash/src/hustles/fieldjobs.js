@@ -7,7 +7,7 @@
 // 1.8x, cut before the slow settle: ~1.9 s), then the pay.
 import * as THREE from "three";
 import { G } from "../ctx.js";
-import { house } from "../town.js";
+import { house, yard } from "../town.js";
 import { world, collide } from "../world.js";
 import { loadVehicle, makeVehicle } from "../vehicles.js";
 import { sharpen } from "../bodies.js";
@@ -17,7 +17,14 @@ import { makeTrail } from "../hometrail.js";
 import { streets } from "../streets.js";
 import { rand } from "../util.js";
 
-export const FIELD = { carwash: true, dogwalk: true };
+//   mow     - (2026-12-09) grab the client's push mower (Meshy) and push it over their back lawn: the tall grass is cut
+//             wherever the mower rolls. A glowing spot at the start of each row: tap 🌱 to push it down that row.
+//   water   - (2026-12-09) grab the hose from its reel (Meshy) by the house; the hose trails from the reel to your hand.
+//             Each droopy rose bush (Meshy) in the front yard has a glowing spot: tap 💧 to spray it until it perks up.
+//             Then put the hose back on the reel.
+//   garage  - (2026-12-09) the client's garage (world.js) is a mess: boxes, a ball and a toolbox on the floor and the
+//             driveway. Tap to pick one up, carry it to the shelf (Meshy) at the back, tap to put it away.
+export const FIELD = { carwash: true, dogwalk: true, mow: true, water: true, garage: true };
 const CURB = 2.75;
 const CARS = ["sedan", "suv", "corsa", "regal", "pickup", "sedan2"];
 const DOG_NAMES = ["Biscuit", "Peanut", "Max", "Daisy", "Rocky", "Coco", "Buddy", "Luna"];
@@ -92,15 +99,38 @@ export function shakeHands(a, done) {
 // client = { houseId, name, actor }, finish(stars) = the handshake + pay (jobs.js)
 export function startFieldJob(type, client, finish) {
   if (G.job) return;
-  const job = G.job = { type, client, finish, t: 0, state: "loading", parts: [] };
-  const go = type === "carwash" ? carWash : dogWalk;
+  const job = G.job = { type, client, finish, t: 0, state: "loading", parts: [], rings: [], cols: [] };
+  const go = { carwash: carWash, dogwalk: dogWalk, mow: mowLawn, water: waterRoses, garage: tidyGarage }[type];
   go(job).catch((e) => { console.warn("[Summer Cash Dash] job " + type + ": " + e.message); if (G.job === job) { cancelFieldJob(); finish(2); } });
 }
 export function cancelFieldJob() {
   const j = G.job; if (!j) return;
   G.job = null;
   for (const o of j.parts) if (o.parent) o.parent.remove(o);
-  if (j.collider) { const i = world.colliders.indexOf(j.collider); if (i >= 0) world.colliders.splice(i, 1); }
+  for (const c of j.collider ? [j.collider, ...j.cols] : j.cols) { const i = world.colliders.indexOf(c); if (i >= 0) world.colliders.splice(i, 1); }
+  if (j.hose && j.hose.geometry) j.hose.geometry.dispose();
+  if (G.player && G.player.carry) G.player.carry(null);   // let go of the mower / the box
+  if (j.rows) G.auto = null;
+}
+// a glowing spot that pulses while the job runs
+function spot(j, x, z, k = 1) {
+  const r = ring(); r.position.set(x, 0.12, z); r.scale.setScalar(k);
+  scene.add(r); j.parts.push(r); j.rings.push(r);
+  return r;
+}
+// a Meshy prop (vehicles.js) in its own group, nose turned to yaw
+function prop(j, id, x, z, yaw = 0) {
+  const g = new THREE.Group(); g.add(makeVehicle(id));
+  g.position.set(x, 0, z); g.rotation.y = yaw;
+  scene.add(g); j.parts.push(g);
+  return g;
+}
+const fwd = (d) => ({ x: G.pos.x + Math.sin(G.yaw) * d, z: G.pos.z + Math.cos(G.yaw) * d });
+const _hand = new THREE.Vector3();
+function handPos() {
+  const a = G.player, hand = a && a.bone && a.bone("RightHand");
+  if (hand) { a.root.updateMatrixWorld(true); hand.getWorldPosition(_hand); } else { const f = fwd(0.35); _hand.set(f.x, 1.0, f.z); }
+  return _hand;
 }
 function done(j, stars) {
   if (G.job !== j) return;
@@ -228,16 +258,303 @@ function updateDog(j, dt) {
   j.leash.geometry.attributes.position.needsUpdate = true;
 }
 
+// ---------------------------------------------------------------- mow the lawn (the back yard)
+// Tall grass tufts (one instanced mesh) on a grid over the back lawn; whatever passes under the mower deck is cut short.
+let tuftGeo = null;
+function tuftGeometry() {
+  if (tuftGeo) return tuftGeo;
+  const p = [], c = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2, lx = Math.cos(a) * 0.09, lz = Math.sin(a) * 0.09, w = 0.05, h = 0.42 + (i % 3) * 0.08;
+    p.push(-w * Math.sin(a), 0, w * Math.cos(a), w * Math.sin(a), 0, -w * Math.cos(a), lx * 1.6, h, lz * 1.6);
+    c.push(0.22, 0.42, 0.15, 0.22, 0.42, 0.15, 0.55, 0.8, 0.3);
+  }
+  tuftGeo = new THREE.BufferGeometry();
+  tuftGeo.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+  tuftGeo.setAttribute("color", new THREE.Float32BufferAttribute(c, 3));
+  tuftGeo.computeVertexNormals();
+  return tuftGeo;
+}
+let clipMat = null;
+function clippings(x, z) {
+  clipMat = clipMat || new THREE.SpriteMaterial({ map: canvasTex((g, n) => { g.fillStyle = "#6fbf3f"; for (let k = 0; k < 6; k++) g.fillRect(Math.random() * n, Math.random() * n, n * 0.12, n * 0.3); }), transparent: true, depthWrite: false });
+  for (let i = 0; i < 3; i++) {
+    const s = new THREE.Sprite(clipMat.clone()); const k = rand(0.12, 0.22); s.scale.set(k, k, 1);
+    s.position.set(x + rand(-0.3, 0.3), 0.25, z + rand(-0.3, 0.3)); scene.add(s);
+    bubbles.push({ s, vy: rand(0.6, 1.4), t: rand(0.4, 0.7) });
+  }
+}
+const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _sc = new THREE.Vector3();
+async function mowLawn(j) {
+  const h = house(j.client.houseId), Y = yard(h), s = Y.s;
+  await loadVehicle("mower");
+  if (G.job !== j) return;
+  // back lawn: from just behind the house to the block's middle, the lot's width; clear of the back-yard tree
+  const z0 = h.z - s * 4.0, z1 = h.z - s * 6.5, x0 = h.x - 6.2, x1 = h.x + 6.2;
+  const tx = h.x + 2.6, tz = h.z - s * 5.6;
+  const cells = [];
+  for (let x = x0; x <= x1 + 1e-6; x += 0.42) for (let k = 0; k <= 6; k++) {
+    const z = z0 + (z1 - z0) * k / 6;
+    if (Math.hypot(x - tx, z - tz) < 1.0) continue;
+    cells.push({ x: x + rand(-0.08, 0.08), z: z + rand(-0.08, 0.08), cut: false, r: rand(0, 6.28), k: rand(0.9, 1.25) });
+  }
+  const mesh = new THREE.InstancedMesh(tuftGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), cells.length);
+  cells.forEach((c, i) => setTuft(mesh, i, c));
+  scene.add(mesh); j.parts.push(mesh);
+  j.cells = cells; j.grass = mesh; j.left = cells.length;
+  // three rows, each with a glowing start spot on the outer side; tap -> push the mower down to the other end
+  const sx = Y.dir > 0 ? x1 : x0, ex = Y.dir > 0 ? x0 : x1;
+  j.rows = [0, 1, 2].map((r) => {
+    const z = z0 + (z1 - z0) * (r + 0.5) / 3;
+    return { z, sx, ex, r: spot(j, sx + Y.dir * 0.4, z, 0.8), done: false };
+  });
+  // the mower waits at the start of the first row
+  j.park = { x: sx + Y.dir * 1.3, z: j.rows[0].z };
+  j.mower = prop(j, "mower", j.park.x, j.park.z, Y.dir > 0 ? -Math.PI / 2 : Math.PI / 2);
+  j.grab = spot(j, j.park.x + Y.dir * 0.9, j.park.z);
+  j.state = "getmower";
+  j.goal = () => j.state === "getmower" ? { icon: "🌱", text: "Grab the mower in the back yard!", target: null }
+    : j.state === "mow" ? { icon: "🌱", text: `Mow the back lawn: ${Math.round((1 - j.left / j.cells.length) * 100)}% done` }
+    : j.state === "park" ? { icon: "🌱", text: "All mowed! Park the mower back where it was." }
+    : { icon: "💰", text: `Go get paid by ${j.client.name}`, target: j.client.houseId };
+  toast("The mower's in the back yard. Grab it and mow the lawn!", { icon: "🌱" });
+}
+function setTuft(mesh, i, c) {
+  _q.setFromAxisAngle(_v.set(0, 1, 0), c.r);
+  _sc.set(c.k, c.cut ? 0.22 : c.k * 1.15, c.k);
+  _m4.compose(_v.set(c.x, 0, c.z), _q, _sc);
+  mesh.setMatrixAt(i, _m4);
+}
+function grabMower(j) {
+  j.state = "mow"; j.grab.visible = false;
+  const P = G.player;
+  if (P && P.play) P.play("push_start", 2.2, 2.2);
+  if (P && P.carry) P.carry({ idle: "push", walk: "pushing", speed: 1.6 });
+  G.lock = 0.9; sfx.tap();
+  toast("Walk the mower over the tall grass, or tap 🌱 at a glowing spot to mow a whole row.", { icon: "🌱" });
+}
+function mowRow(j, row) {
+  G.auto = [{ x: row.sx, z: row.z }, { x: row.ex, z: row.z }];
+  sfx.tap();
+}
+function updateMower(j, dt) {
+  if (j.state !== "mow" && j.state !== "park") return;
+  const f = fwd(1.05);
+  j.mower.position.set(f.x, 0, f.z); j.mower.rotation.y = G.yaw;
+  if (j.state !== "mow") return;
+  let cut = 0;
+  j.cells.forEach((c, i) => {
+    if (!c.cut && Math.hypot(c.x - f.x, c.z - f.z) < 0.55) { c.cut = true; setTuft(j.grass, i, c); cut++; }
+  });
+  if (cut) {
+    j.grass.instanceMatrix.needsUpdate = true; j.left -= cut;
+    j.clipT = (j.clipT || 0) - dt; if (j.clipT <= 0) { j.clipT = 0.12; clippings(f.x, f.z); }
+  }
+  for (const r of j.rows) if (!r.done) {
+    const mine = j.cells.filter((c) => Math.abs(c.z - r.z) < (Math.abs(j.rows[1].z - j.rows[0].z) / 2));
+    if (mine.filter((c) => !c.cut).length <= mine.length * 0.06) { r.done = true; r.r.visible = false; sfx.coin(); pop("✨ Row mowed!", "gain"); }
+  }
+  if (j.left <= j.cells.length * 0.05) {
+    for (const c of j.cells) c.cut = true;
+    j.cells.forEach((c, i) => setTuft(j.grass, i, c)); j.grass.instanceMatrix.needsUpdate = true; j.left = 0;
+    j.state = "park"; j.stars = j.t < 45 ? 3 : j.t < 80 ? 2 : 1; G.auto = null;
+    j.grab.visible = true; sfx.yay();
+    toast("The lawn looks great! Park the mower back at its spot.", { icon: "🌱" });
+  }
+}
+function parkMower(j) {
+  const P = G.player;
+  if (P && P.carry) P.carry(null);
+  if (P && P.play) P.play("push_stop", 2, 2);
+  j.mower.position.set(j.park.x, 0, j.park.z);
+  j.grab.visible = false; j.state = "clean"; sfx.tap(); G.lock = 0.8;
+  toast(`All done! Go tell ${j.client.name}.`, { icon: "✨" });
+}
+
+// ---------------------------------------------------------------- water the roses (front yard)
+let dropMat = null;
+const drops = [];
+function spray(from, to) {
+  dropMat = dropMat || new THREE.SpriteMaterial({ map: canvasTex((g, n) => { const r = g.createRadialGradient(n / 2, n / 2, 2, n / 2, n / 2, n / 2); r.addColorStop(0, "rgba(220,240,255,1)"); r.addColorStop(1, "rgba(80,160,255,0)"); g.fillStyle = r; g.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false });
+  const T = 0.55;
+  for (let i = 0; i < 16; i++) {
+    const s = new THREE.Sprite(dropMat); const k = rand(0.1, 0.2); s.scale.set(k, k, 1);
+    s.position.copy(from); scene.add(s);
+    const tx = to.x + rand(-0.35, 0.35), ty = to.y + rand(-0.15, 0.2), tz = to.z + rand(-0.35, 0.35);
+    drops.push({ s, vx: (tx - from.x) / T, vy: (ty - from.y) / T + 4.9 * T, vz: (tz - from.z) / T, t: T + rand(0, 0.25), d: i * 0.012 });
+  }
+}
+async function waterRoses(j) {
+  const h = house(j.client.houseId), Y = yard(h), s = Y.s;
+  await Promise.all([loadVehicle("rosebush"), loadVehicle("hosereel")]);
+  if (G.job !== j) return;
+  // four bushes across the front lawn on the outer side, the hose reel against the house's outer side wall
+  const hw = h.big ? 4.75 : 4, z = h.z + s * 5.4;
+  j.roses = [1.9, 3.15, 4.4, 5.55].map((o) => {
+    const x = h.x + Y.dir * o;
+    const g = prop(j, "rosebush", x, z, rand(0, 6.28));
+    const mats = [];
+    g.traverse((m) => { if (m.isMesh && m.material && m.material.map) { m.material = m.material.clone(); mats.push(m.material); } });
+    const col = { c: true, x, z, r: 0.42 }; world.colliders.push(col); j.cols.push(col);
+    // stand on the house side of it, facing out
+    const r = spot(j, x, z - s * 1.0, 0.75);
+    const R = { x, z, sx: x, sz: z - s * 1.0, g, mats, w: 0, r };
+    droop(R);
+    return R;
+  });
+  const rx = h.x + Y.dir * (hw + 0.45), rz = h.z + s * 2.2;
+  j.reel = prop(j, "hosereel", rx, rz, Y.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+  j.reelAt = { x: rx, z: rz };
+  const rc = { c: true, x: rx, z: rz, r: 0.35 }; world.colliders.push(rc); j.cols.push(rc);
+  j.grab = spot(j, rx + s * 0 + Y.dir * 0, rz + s * 0.9);
+  // the hose: a tube from the reel, along the ground, up to the kid's hand
+  j.hoseMat = new THREE.MeshLambertMaterial({ color: 0x2b9348 });
+  j.nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.22, 8).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xffc300 }));
+  j.nozzle.visible = false; scene.add(j.nozzle); j.parts.push(j.nozzle);
+  j.state = "gethose";
+  j.goal = () => {
+    const left = j.roses.filter((q) => q.w < 1).length;
+    return j.state === "gethose" ? { icon: "💧", text: "Grab the hose from the reel by the house!" }
+      : j.state === "water" ? { icon: "💧", text: `Water the roses: ${left} bush${left > 1 ? "es" : ""} to go!` }
+      : j.state === "stow" ? { icon: "💧", text: "Put the hose back on the reel." }
+      : { icon: "💰", text: `Go get paid by ${j.client.name}`, target: j.client.houseId };
+  };
+  toast("The roses are thirsty! Grab the hose from the reel by the house.", { icon: "🌹" });
+}
+function droop(R) {
+  const w = R.w, inner = R.g.children[0];
+  inner.scale.set(1, 0.72 + 0.28 * w, 1);
+  inner.rotation.z = (1 - w) * 0.12;
+  for (const m of R.mats) m.color.setRGB(0.72 + 0.28 * w, 0.62 + 0.38 * w, 0.42 + 0.58 * w);
+}
+function waterRose(j, R) {
+  G.yaw = Math.atan2(R.x - G.pos.x, R.z - G.pos.z);
+  const from = handPos().clone(); from.y = Math.max(0.8, from.y);
+  spray(from, new THREE.Vector3(R.x, 0.75, R.z));
+  sfx.tap();
+  R.w = Math.min(1, R.w + 0.25);
+  setTimeout(() => { if (G.job === j) droop(R); }, 500);
+  if (R.w >= 1) {
+    R.r.visible = false;
+    setTimeout(() => { if (G.job === j) { sfx.coin(); pop("🌹 Roses perked up!", "gain"); } }, 500);
+    if (j.roses.every((q) => q.w >= 1)) { j.state = "stow"; j.stars = j.t < 35 ? 3 : j.t < 60 ? 2 : 1; j.grab.visible = true; toast("Beautiful! Now put the hose back on the reel.", { icon: "🌹" }); }
+  }
+}
+function updateHose(j) {
+  const on = j.state === "water" || j.state === "stow";
+  j.nozzle.visible = on;
+  if (j.hose) { j.hose.visible = on; }
+  if (!on) return;
+  const hand = handPos();
+  j.nozzle.position.copy(hand); j.nozzle.rotation.y = G.yaw;
+  // reel -> down to the ground -> along the ground -> up to the hand
+  const a = new THREE.Vector3(j.reelAt.x, 0.45, j.reelAt.z), b = new THREE.Vector3(hand.x, hand.y, hand.z);
+  const g1 = new THREE.Vector3(j.reelAt.x + (b.x - a.x) * 0.15, 0.06, j.reelAt.z + (b.z - a.z) * 0.15);
+  const g2 = new THREE.Vector3(a.x + (b.x - a.x) * 0.8, 0.06, a.z + (b.z - a.z) * 0.8);
+  const curve = new THREE.CatmullRomCurve3([a, g1, g2, b]);
+  const geo = new THREE.TubeGeometry(curve, 24, 0.03, 5, false);
+  if (j.hose) { j.hose.geometry.dispose(); j.hose.geometry = geo; }
+  else { j.hose = new THREE.Mesh(geo, j.hoseMat); j.hose.frustumCulled = false; scene.add(j.hose); j.parts.push(j.hose); }
+}
+function grabHose(j) { j.state = "water"; j.grab.visible = false; sfx.tap(); toast("Walk to a glowing spot by a rose bush and tap 💧 Water.", { icon: "💧" }); }
+function stowHose(j) { j.state = "clean"; j.grab.visible = false; sfx.tap(); toast(`All done! Go tell ${j.client.name}.`, { icon: "✨" }); }
+
+// ---------------------------------------------------------------- tidy the garage
+async function tidyGarage(j) {
+  const h = house(j.client.houseId), Y = yard(h), s = Y.s;
+  await Promise.all([loadVehicle("shelf"), loadVehicle("box")]);
+  if (G.job !== j) return;
+  // the shelf against the garage's back wall, facing the door
+  const shz = Y.gz - s * (Y.gd / 2 - 0.18 - 0.5);
+  j.shelf = prop(j, "shelf", Y.gx, shz, s > 0 ? 0 : Math.PI);
+  const top = j.shelf.children[0].userData.top || 1.6;
+  // six spots on three shelves (bottom, middle, upper), two across
+  j.slots = [];
+  for (const lv of [0.06, 0.38, 0.69]) for (const dx of [-0.45, 0.45]) j.slots.push({ x: Y.gx + dx, y: top * lv + 0.02, z: shz, used: false });
+  j.put = spot(j, Y.gx, shz + s * 1.0);
+  j.put.visible = false;
+  // the mess: four boxes, a ball and a toolbox on the garage floor and the driveway
+  const mk = [];
+  for (let i = 0; i < 4; i++) { const g = new THREE.Group(); g.add(makeVehicle("box")); g.children[0].scale.setScalar(rand(0.75, 0.9)); mk.push({ g, name: "box", icon: "📦" }); }
+  { const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.5 })); m.position.y = 0.18; m.castShadow = true; g.add(m); mk.push({ g, name: "ball", icon: "⚽" }); }
+  { const g = new THREE.Group(); const red = new THREE.MeshStandardMaterial({ color: 0xc1121f, roughness: 0.45, metalness: 0.3 });
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.24, 0.24), red); b.position.y = 0.12; b.castShadow = true; g.add(b);
+    const hdl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.05, 0.05), new THREE.MeshStandardMaterial({ color: 0x222222 })); hdl.position.y = 0.3; g.add(hdl);
+    mk.push({ g, name: "toolbox", icon: "🧰" }); }
+  const spots = [[-0.6, 0.9], [0.55, 1.6], [-0.4, 2.5], [0.6, 3.4], [-0.55, 4.3], [0.3, 5.2]];   // along x, then out from the back wall
+  j.items = mk.map((it, i) => {
+    const [ox, oz] = spots[i];
+    const x = Y.gx + ox, z = Y.gz - s * Y.gd / 2 + s * oz;
+    it.g.position.set(x, 0, z); it.g.rotation.y = rand(0, 6.28);
+    scene.add(it.g); j.parts.push(it.g);
+    return { ...it, x, z, r: spot(j, x, z, 0.6), state: "floor" };
+  });
+  j.state = "tidy"; j.carrying = null;
+  j.goal = () => {
+    const left = j.items.filter((q) => q.state !== "shelf").length;
+    return j.state === "tidy" ? { icon: "📦", text: j.carrying ? `Put the ${j.carrying.name} on the shelf` : `Tidy the garage: ${left} thing${left > 1 ? "s" : ""} to put away!` }
+      : { icon: "💰", text: `Go get paid by ${j.client.name}`, target: j.client.houseId };
+  };
+  toast("What a mess! Pick things up and put them on the shelf at the back of the garage.", { icon: "📦" });
+}
+function pickUp(j, it) {
+  const P = G.player;
+  G.yaw = Math.atan2(it.x - G.pos.x, it.z - G.pos.z);
+  if (P && P.play) P.play("picking_up", 3.2, 4.2);
+  G.lock = 1.25;
+  it.r.visible = false; it.state = "held"; j.carrying = it; j.put.visible = true;
+  for (const q of j.items) if (q.state === "floor") q.r.visible = false;
+  setTimeout(() => { if (G.job === j && P && P.carry) P.carry({ idle: "box_idle", walk: "box_walk", speed: 1.8 }); }, 900);
+  sfx.tap();
+}
+function putAway(j) {
+  const it = j.carrying, P = G.player, sl = j.slots.find((q) => !q.used);
+  if (!it || !sl) return;
+  G.yaw = Math.atan2(sl.x - G.pos.x, sl.z - G.pos.z);
+  if (P && P.carry) P.carry(null);
+  if (P && P.play) P.play("lifting", 4, 5.5);
+  G.lock = 1.3;
+  sl.used = true; it.state = "shelf"; j.carrying = null; j.put.visible = false;
+  setTimeout(() => {
+    if (G.job !== j) return;
+    it.g.position.set(sl.x, sl.y, sl.z); it.g.rotation.y = 0;
+    sfx.coin(); pop("✨ " + it.icon + " put away!", "gain");
+    for (const q of j.items) if (q.state === "floor") q.r.visible = true;
+    if (j.items.every((q) => q.state === "shelf")) {
+      j.state = "clean"; j.stars = j.t < 50 ? 3 : j.t < 85 ? 2 : 1; sfx.yay();
+      toast(`The garage is spotless! Go tell ${j.client.name}.`, { icon: "✨" });
+    }
+  }, 1100);
+}
+function updateCarry(j) {
+  const it = j.carrying; if (!it || it.state !== "held") return;
+  if (G.lock > 0.35) return;   // still bending down for it
+  const f = fwd(0.42);
+  it.g.position.set(f.x, 0.72, f.z); it.g.rotation.y = G.yaw;
+}
+
 // ---------------------------------------------------------------- each frame + what you can tap
 export function updateFieldJobs(dt) {
   for (let i = bubbles.length - 1; i >= 0; i--) {
     const b = bubbles[i]; b.t -= dt; b.s.position.y += b.vy * dt; b.s.material.opacity = Math.min(1, b.t * 2);
     if (b.t <= 0) { scene.remove(b.s); b.s.material.dispose(); bubbles.splice(i, 1); }
   }
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i];
+    if (d.d > 0) { d.d -= dt; continue; }
+    d.t -= dt; d.vy -= 9.8 * dt;
+    d.s.position.x += d.vx * dt; d.s.position.y += d.vy * dt; d.s.position.z += d.vz * dt;
+    if (d.t <= 0 || d.s.position.y < 0.05) { scene.remove(d.s); drops.splice(i, 1); }
+  }
   if (trail) trail.update(dt);
   const j = G.job; if (!j || j.state === "loading") return;
-  if (j.state === "wash" || j.state === "walk") j.t += dt;
-  if (j.sides) { const k = 0.6 + Math.sin(performance.now() / 250) * 0.25; for (const q of j.sides) q.r.material.opacity = k; }
+  if (!/^(clean|back|paying)$/.test(j.state)) j.t += dt;
+  const k = 0.6 + Math.sin(performance.now() / 250) * 0.25;
+  if (j.sides) for (const q of j.sides) q.r.material.opacity = k;
+  for (const r of j.rings) r.material.opacity = k;
+  if (j.mower) updateMower(j, dt);
+  if (j.reel) updateHose(j);
+  if (j.items) updateCarry(j);
   if (j.dog) {
     updateDog(j, dt);
     if (j.state === "walk") {
@@ -257,6 +574,19 @@ export function jobSpots() {
   const j = G.job; if (!j) return [];
   const out = [];
   if (j.state === "wash") for (const q of j.sides) if (q.dirt > 0) out.push({ id: "scrub_" + q.name, x: q.x, z: q.z, icon: "🧽", label: "Wash the " + q.name, act: () => scrub(j, q), r: 1.5 });
+  // mow
+  if (j.state === "getmower") out.push({ id: "grabmower", x: j.grab.position.x, z: j.grab.position.z, icon: "✋", label: "Grab the mower", act: () => grabMower(j), r: 1.6 });
+  if (j.state === "mow") for (const [i, row] of j.rows.entries()) if (!row.done) out.push({ id: "mowrow" + i, x: row.r.position.x, z: row.r.position.z, icon: "🌱", label: "Mow this row", act: () => mowRow(j, row), r: 1.3 });
+  if (j.state === "park") out.push({ id: "parkmower", x: j.grab.position.x, z: j.grab.position.z, icon: "🅿️", label: "Park the mower", act: () => parkMower(j), r: 1.8 });
+  // water
+  if (j.state === "gethose") out.push({ id: "grabhose", x: j.grab.position.x, z: j.grab.position.z, icon: "✋", label: "Grab the hose", act: () => grabHose(j), r: 1.5 });
+  if (j.state === "water") for (const [i, R] of j.roses.entries()) if (R.w < 1) out.push({ id: "water" + i, x: R.sx, z: R.sz, icon: "💧", label: "Water the roses", act: () => waterRose(j, R), r: 1.1 });
+  if (j.state === "stow") out.push({ id: "stowhose", x: j.grab.position.x, z: j.grab.position.z, icon: "🧵", label: "Put the hose back", act: () => stowHose(j), r: 1.5 });
+  // garage
+  if (j.state === "tidy") {
+    if (j.carrying) out.push({ id: "putaway", x: j.put.position.x, z: j.put.position.z, icon: "🗄️", label: "Put it on the shelf", act: () => putAway(j), r: 1.4 });
+    else for (const [i, it] of j.items.entries()) if (it.state === "floor") out.push({ id: "pick" + i, x: it.x, z: it.z, icon: it.icon, label: "Pick up the " + it.name, act: () => pickUp(j, it), r: 1.1 });
+  }
   const a = j.client.actor;
   const at = a && a.root ? a.root.position : (() => { const h = house(j.client.houseId); return { x: h.fx, z: h.fz }; })();
   if (j.state === "clean") out.push({ id: "getpaid", x: at.x, z: at.z, icon: "🤝", label: "Get paid", act: () => done(j, j.stars), r: 3 });

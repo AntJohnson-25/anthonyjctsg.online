@@ -11,7 +11,7 @@ import { Batch, GEO, vcMat } from "./batch.js";
 import { Input, initInput, pollInput } from "./input.js";
 import { S, on, save, startDay, clockText } from "./state.js";
 import { settings } from "./save.js";
-import { HOUSES, SPOTS, ROADS, START, TREEHOUSE, house } from "./town.js";
+import { HOUSES, SPOTS, ROADS, START, TREEHOUSE, house, yard } from "./town.js";
 import { h, btn, panel, toast, anyPanel, blocking, closeTop, closeAll } from "./ui.js";
 import { loadAudio, unlockAudio, Music, speak, sfx } from "./audio.js";
 import { Mini } from "./minigames.js";
@@ -104,19 +104,54 @@ function meshyRide(id) {
   v.position.set(-R.x, 0, -R.z);
   grp.add(v);
 }
+// 2026-12-09 (user: "like Run It Up, make the golf cart drivable"): the golf cart is parked (home's driveway to begin
+// with); walk up and tap 🛺 to get in, drive it (it speeds up, coasts, and turns like a cart, not on the spot), stop
+// and tap 🚶 to get out: it stays parked wherever you left it. The e-bike is still just ridden while walking.
+const CART_COL = { c: true, x: 0, z: 0, r: 1.15, off: true };
+function homeCart() {
+  const h = house("home"), Y = yard(h);
+  return { x: Y.gx, z: (Y.gfz + Y.walk) / 2 + Y.s * 0.6, yaw: Y.s > 0 ? 0 : Math.PI };
+}
+function cartOwned() { return S.dreamsOwned.includes("kart"); }
+function enterCart() {
+  if (!G.cart) return;
+  G.driving = true; G.vel = 0;
+  G.pos.x = G.cart.x; G.pos.z = G.cart.z; G.yaw = G.cart.yaw; G.auto = null;
+  sfx.tap(); syncRides();
+  toast("Vroom! Steer where you want to go. Stop and tap 🚶 to get out.", { icon: "🛺" });
+}
+function exitCart() {
+  G.cart = { x: G.pos.x, z: G.pos.z, yaw: G.yaw };
+  G.driving = false; G.vel = 0;
+  // step out on the driver's side (the kid's left = the cart's +x)
+  G.pos.x += Math.cos(G.yaw) * 1.35; G.pos.z -= Math.sin(G.yaw) * 1.35;
+  collide(G.pos, 0.4);
+  sfx.tap(); syncRides();
+}
 function syncRides() {
   if (!player) return;
-  const kart = S.dreamsOwned.includes("kart"), bike = !kart && S.dreamsOwned.includes("bike");
-  rides.kart.visible = kart; rides.bike.visible = bike;
+  if (!cartOwned()) G.driving = false;
+  if (cartOwned() && !G.cart) G.cart = homeCart();
+  const kart = cartOwned() && !!G.driving, bike = !kart && S.dreamsOwned.includes("bike");
+  rides.kart.visible = cartOwned(); rides.bike.visible = bike;
+  // parked: the cart lives in the scene (and blocks the way); driving: under the kid
+  if (!world.colliders.includes(CART_COL)) world.colliders.push(CART_COL);
+  CART_COL.off = !cartOwned() || !!G.driving;
+  if (cartOwned() && !G.driving) {
+    if (rides.kart.parent !== scene) scene.add(rides.kart);
+    rides.kart.position.set(G.cart.x, 0, G.cart.z); rides.kart.rotation.y = G.cart.yaw;
+    CART_COL.x = G.cart.x; CART_COL.z = G.cart.z;
+  } else if (rides.kart.parent !== player.root) { player.root.add(rides.kart); rides.kart.rotation.y = 0; rides.kart.position.x = rides.kart.position.z = 0; }
   // the kid sits lower in a kart and higher on a bike; the ride itself stays on the ground
   // a real character sits (the Mixamo "seated" clip) with the hips at seat height; the stand-in just moves
   const hero = !!player.hero;
   if (player.hold) { player.holding = kart || bike ? "seated" : null; player.hold(player.holding); }
   const lift = hero ? (kart ? -0.05 : bike ? 0.35 : 0) : kart ? -0.35 : bike ? 0.35 : 0;
   player.root.userData.lift = lift;
-  rides.kart.position.y = -lift; rides.bike.position.y = -lift;
+  if (rides.kart.parent === player.root) rides.kart.position.y = -lift;
+  rides.bike.position.y = -lift;
 }
-const speedNow = () => (S.dreamsOwned.includes("kart") ? 8.4 : S.dreamsOwned.includes("bike") ? 6.8 : 4.6) * (G.boost > 0 ? 1.35 : 1);
+const speedNow = () => (G.driving ? 8.4 : S.dreamsOwned.includes("bike") ? 6.8 : 4.6) * (G.boost > 0 ? 1.35 : 1);
 
 // ---------------------------------------------------------------- guide arrow + beacon
 const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 12).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffbe0b }));
@@ -236,6 +271,7 @@ function interactables() {
   // a job out in the town: its spots (scrub a side, get paid, give the dog back) and not the client's usual door
   const busy = G.job ? G.job.client.houseId : null;
   for (const s of jobSpots()) L.push(s);
+  if (cartOwned() && !G.driving && G.cart) add("cart", G.cart.x, G.cart.z, "🛺", "Drive the golf cart", enterCart, 2.3);
   for (const hs of HOUSES) {
     if (hs.id === busy) continue;
     if (hs.id === "home") { add("home", hs.fx, hs.fz, "🏠", "Go inside", SC.openHome); continue; }
@@ -420,6 +456,7 @@ function movePlayer(dt) {
   if (G.lock > 0) { G.lock -= dt; mx = my = 0; }
   const manual = Math.hypot(mx, my) > 0.15;
   let vx = 0, vz = 0, sp = 0;
+  if (G.driving) { driveCart(dt, mx, my, manual); return afterMove(dt, Math.abs(G.vel)); }
   if (manual) {
     G.auto = null;
     const fx = -Math.sin(G.camYaw), fz = -Math.cos(G.camYaw), rx = Math.cos(G.camYaw), rz = -Math.sin(G.camYaw);
@@ -442,11 +479,45 @@ function movePlayer(dt) {
     let dy = want - G.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
     G.yaw += dy * Math.min(1, dt * 12);
   }
+  afterMove(dt, sp);
+}
+// Driving the golf cart: the stick picks the way to go (camera-relative, like walking); the cart speeds up and slows
+// down (no instant top speed), and turns only while rolling, at a cart's turning rate. Auto-walk drives it too.
+function driveCart(dt, mx, my, manual) {
+  let want = null, m = 0;
+  if (manual) {
+    G.auto = null;
+    const fx = -Math.sin(G.camYaw), fz = -Math.cos(G.camYaw), rx = Math.cos(G.camYaw), rz = -Math.sin(G.camYaw);
+    const vx = rx * mx + fx * my, vz = rz * mx + fz * my;
+    want = Math.atan2(vx, vz); m = Math.min(1, Math.hypot(mx, my));
+  } else if (G.auto && G.auto.length) {
+    const t = G.auto[0], dx = t.x - G.pos.x, dz = t.z - G.pos.z, d = Math.hypot(dx, dz);
+    if (d < 1.4) { G.auto.shift(); if (!G.auto.length) G.auto = null; }
+    else { want = Math.atan2(dx, dz); m = 1; }
+  }
+  const top = speedNow() * m;
+  let dy = 0;
+  if (want !== null) { dy = want - G.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2; }
+  // a sharp turn-around slows it down first
+  const target = want === null ? 0 : top * (Math.abs(dy) > 1.6 ? 0.35 : 1);
+  const rate = target > G.vel ? 6 : want === null ? 7 : 11;
+  G.vel += Math.sign(target - G.vel) * Math.min(Math.abs(target - G.vel), rate * dt);
+  const turn = 2.6 * Math.min(1, G.vel / 2.2) * dt;
+  G.yaw += Math.max(-turn, Math.min(turn, dy));
+  if (G.vel > 0.01) {
+    const ox = G.pos.x, oz = G.pos.z, step = G.vel * dt;
+    G.pos.x += Math.sin(G.yaw) * step; G.pos.z += Math.cos(G.yaw) * step;
+    collide(G.pos, 0.85);
+    // hit something: lose most of the speed
+    if (Math.hypot(G.pos.x - ox, G.pos.z - oz) < step * 0.5) G.vel *= 0.4;
+  }
+}
+function afterMove(dt, sp) {
   player.root.position.set(G.pos.x, player.root.userData.lift || 0, G.pos.z);
   player.root.rotation.y = G.yaw;
   // working the lemonade stand: Run It Up's bartending loop while standing at it (seated on a ride stays seated)
   if (player.hold) {
-    const riding = rides.kart.visible || rides.bike.visible;
+    const riding = !!G.driving || rides.bike.visible;
     const want = riding ? "seated" : G.stand && sp === 0 && player.has && player.has("bartend") ? "bartend" : null;
     if (want !== player.holding) { player.holding = want; player.hold(want); }
   }
@@ -454,6 +525,8 @@ function movePlayer(dt) {
   // nearest thing to use
   let best = null, bd = 1e9;
   for (const it of interactables()) { const d = Math.hypot(it.x - G.pos.x, it.z - G.pos.z); if (d < it.r && d < bd) { bd = d; best = it; } }
+  // in the cart and (nearly) stopped, with nothing else to tap: get out here
+  if (!best && G.driving && G.vel < 0.6) best = { id: "getout", icon: "🚶", label: "Get out", act: exitCart };
   if (G.lock > 0) best = null;
   nearest = best; G.nearId = best ? best.id : null;
   if (best) { hud.act.style.display = ""; hud.actI.textContent = best.icon; hud.actL.textContent = best.label; } else hud.act.style.display = "none";
@@ -493,4 +566,4 @@ setSky(11, "sunny");
 loadAudio().finally(() => { const ld = document.getElementById("loading"); if (ld) ld.remove(); SC.titleScreen(startGame); });
 requestAnimationFrame(frame);
 // for testing in the console
-window.SCD = { G, get S() { return S; }, E, start: startGame, frame };
+window.SCD = { G, get S() { return S; }, E, start: startGame, frame, openJob };
