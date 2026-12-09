@@ -1,6 +1,6 @@
 // Turkey Bowl 3D — tunable constants and static tables. No logic lives here.
 //
-// Forked from the 2D game's gameData.js (E:\ICM Workspace\01-Projects\Turkey-bowl).
+// Forked from the 2D game's gameData.js (F:\ICM Workspace\01-Projects\Turkey-bowl).
 // The gameplay numbers below are the 2D game's, which were tuned over many
 // measured CPU-vs-CPU iterations; its comments explain why each one is what it
 // is. Sprite manifests and the 2D camera are gone. What is new is CHARACTERS:

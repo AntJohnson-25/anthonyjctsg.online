@@ -649,7 +649,7 @@ globalThis.HS = globalThis.HS || {};
     const mats = materials();
     Room.mats = mats;
     const b = B.batch();
-    // The user's logo, the CTSG seal (G:\ICM Workspace\business logo\final, the v4 Seal they
+    // The user's logo, the CTSG seal (F:\ICM Workspace\business logo\final, the v4 Seal they
     // picked), inlaid in the middle of every table: a decal on the felt, its top away from you.
     const sealTex = new THREE.TextureLoader().load("assets/ctsg-seal.png");
     sealTex.colorSpace = THREE.SRGBColorSpace; sealTex.anisotropy = 8;

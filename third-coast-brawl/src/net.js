@@ -1,4 +1,4 @@
-// Racing friends through a link, peer to peer, with GameDB (G:\ICM Workspace\01-Projects\gamedb).
+// Racing friends through a link, peer to peer, with GameDB (F:\ICM Workspace\01-Projects\gamedb).
 // There is no game server. Whoever opens the room is the host: their browser holds the room and
 // passes messages between the riders; friends connect straight to it over WebRTC. The handshake
 // goes through free public meeting points, sealed with the room code (see src/net/gamedb-p2p.js).

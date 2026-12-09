@@ -66,11 +66,11 @@ const HERO_NOMIP = new Set([
   "marcus", "dee", "ray", "iris", "earl", "mateo", "omar", "mai", "sina",             // House Edge + Hustlin crew
   "grant", "wr_marcus",                                                               // Wealth Runner
   "cop_m", "cop_f", "labcoat_f", "scrubs_f", "suit_m", "blazer_f", "polo_m", "hijab_f", "elder_m", "auntie_f", "elder_f", "hoodie_m", "courier_m", "track_m",   // universal extras
-  // 2026-11-05 new cast (G:\meshy\new-cast): hunters, line dealers, two locals, the six business outfits.
+  // 2026-11-05 new cast (F:\Assets\meshy\new-cast): hunters, line dealers, two locals, the six business outfits.
   // (pack-char.py also writes D.noMip for these; listed here too so the rule holds even on a repack without the sidecar.)
   "hit_suit", "hit_tac", "hit_f", "deal_kicks", "deal_pharma", "deal_trunk", "construction_m", "mechanic_f",
   "dre_biz", "nia_biz", "diego_biz", "lucia_biz", "jake_biz", "emily_biz",
-  // Dirt and Deeds new cast (G:\meshy\dirt-and-deeds): the rule holds even if a repack has no sidecar.
+  // Dirt and Deeds new cast (F:\Assets\meshy\dirt-and-deeds): the rule holds even if a repack has no sidecar.
   "hero_malik", "hero_simone", "hero_cole", "hero_hannah", "hero_rafa", "hero_dani",   // 2026-11-24 own heroes
   "mentor_m", "lender_f", "rival_m", "inspector_m", "code_f", "gc_m", "agent_f", "surveyor_m", "framer_m", "roofer_m", "painter_f", "demo_m", "landscaper_f"
 ]);

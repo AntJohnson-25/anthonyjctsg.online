@@ -23,7 +23,7 @@ export const T = {
 };
 
 // ---------------------------------------------------------------- heroes (2026-11-24: Dirt and Deeds' own six, earbuds in, always on the move)
-// pk = the perk the rules check. body = own Meshy body (G:\meshy\dirt-and-deeds, hero_*); fb = stand-in only until that body is rigged + packed.
+// pk = the perk the rules check. body = own Meshy body (F:\Assets\meshy\dirt-and-deeds, hero_*); fb = stand-in only until that body is rigged + packed.
 export const HEROES = [
   { id: "malik", pk: "connected", body: "hero_malik", fb: "dre_biz", sex: "m", h: 1.8, name: "Malik", perk: "Connected", perkText: "Starts with rep 33. The mentor trusts him: fees run 15% higher.", line: "Grew up three streets from half these houses and knows who is struggling to keep them." },
   { id: "simone", pk: "presence", body: "hero_simone", fb: "nia_biz", sex: "f", h: 1.68, name: "Simone", perk: "Easy Presence", perkText: "Tension builds 25% slower. Sellers stay at the door longer.", line: "Calm, careful. People tell her things they did not mean to say." },

@@ -1,4 +1,4 @@
-// Playing with friends, peer to peer, through GameDB (G:\ICM Workspace\01-Projects\gamedb).
+// Playing with friends, peer to peer, through GameDB (F:\ICM Workspace\01-Projects\gamedb).
 // There is no game server. The player who creates the room is the host: their browser holds
 // the GameDB database (accounts, the room, results, the wins board) and friends connect
 // straight to it. See src/gamedb-p2p.js for how two browsers find each other:

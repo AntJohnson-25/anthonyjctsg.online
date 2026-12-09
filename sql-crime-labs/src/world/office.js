@@ -532,7 +532,7 @@ const DETS = [
   { id: "cop_m", sex: "m", h: 1.82, v: 1.0, gear: true, route: [[-10, 22], [10, 22], [10, 15.5], [-10, 15.5]] },
   { id: "courier_m", sex: "m", h: 1.74, v: 1.35, route: ["in", [1, 19], [-5, 9], [-6, -7], [3, -15], [7, -6], [3, 9], [1, 19], "out"] }
 ];
-// Universal cast (Meshy extras, G:\meshy\universal): lab staff who fill the room. Bodies are src/chars/<id>.js.
+// Universal cast (Meshy extras, F:\Assets\meshy\universal): lab staff who fill the room. Bodies are src/chars/<id>.js.
 // (key = the people[] key; a repeated body gets a "2" key. Bodies from Dealin's locals: earl mateo omar mai sina.)
 // Typists: one per background desk (BG_DESKS order).
 const STAFF = [
