@@ -1,0 +1,276 @@
+// Townspeople: sidewalk walkers, neighbours at their houses, shopkeepers, lemonade customers, the shelter dogs,
+// your puppy and the ice-cream truck. All far-away people are hidden to keep cheap tablets smooth.
+import * as THREE from "three";
+import { makeActor, makeDog, SKINS, HAIRS, SHIRTS, PANTS } from "./actors.js";
+import { Batch, GEO, vcMat } from "./batch.js";
+import { ROADS, HOUSES, house } from "./town.js";
+import { G } from "./ctx.js";
+import { rand, pick } from "./util.js";
+import { ADULTS } from "./bodies.js";
+
+export const npcs = { walkers: [], hosts: {}, keepers: [], customers: [], dogs: [], puppy: null, truck: null };
+const all = [];   // every actor, for distance culling
+
+// Same look every time for the same name: the same townsfolk body (actors.js picks it from the name), and the same
+// colours for the stand-in shown until that body has loaded.
+function seeded(name, extra = {}) {
+  let hsh = 0; for (const ch of name) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+  const r = (n) => { hsh = (hsh * 1103515245 + 12345) >>> 0; return (hsh >>> 8) % n; };
+  return makeActor({ seed: name, skin: SKINS[r(SKINS.length)], hair: HAIRS[r(HAIRS.length)], shirt: SHIRTS[r(SHIRTS.length)], pants: PANTS[r(PANTS.length)], style: ["short", "long", "puffs", "short", "bald"][r(5)], ...extra });
+}
+// Who runs each shop (econ.js SHOPS owners): Penny, Dex, Miss Ruby, Coach Dan; the market's cook, the shelter, the garden.
+// 2026-12-08: dressed for the job (user: "a house mom in athletic wear isn't suitable" as a shopkeeper)
+export const KEEPER_BODY = { market: "chef_m_t", toyswap: "auntie_f_t", cards: "hoodie_m_t", antique: "accountant_f_t", sports: "polo_m_t", shelter: "scrubs_f_t", garden: "farmer_m_t" };
+const FLEA_BODY = ["cowboy_m2_t", "cowgirl_f_t", "biker_m_t"];
+function place(a, x, z, yaw) { a.root.position.set(x, 0, z); a.root.rotation.y = yaw; G.scene.add(a.root); all.push(a); return a; }
+
+// ---------------------------------------------------------------- sidewalk graph for walkers
+const nodes = [];
+for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+  const x = ROADS[i] + sx * 5, z = ROADS[j] + sz * 5;
+  if (Math.abs(x) < 60 && Math.abs(z) < 60) nodes.push({ i, j, sx, sz, x, z });
+}
+const nodeAt = (i, j, sx, sz) => nodes.find((n) => n.i === i && n.j === j && n.sx === sx && n.sz === sz);
+function neighbors(n) {
+  const out = [];
+  const add = (m) => { if (m) out.push(m); };
+  add(nodeAt(n.i, n.j, -n.sx, n.sz)); add(nodeAt(n.i, n.j, n.sx, -n.sz));
+  add(nodeAt(n.i + n.sx, n.j, -n.sx, n.sz)); add(nodeAt(n.i, n.j + n.sz, n.sx, -n.sz));
+  return out;
+}
+
+export function initNpcs() {
+  // walkers
+  for (let k = 0; k < 8; k++) {
+    const a = makeActor({ kid: k % 3 === 0 });
+    const n = pick(nodes);
+    place(a, n.x, n.z, 0);
+    npcs.walkers.push({ a, from: n, to: pick(neighbors(n)), speed: rand(1.1, 1.6), wait: rand(0, 3) });
+  }
+  // grandma Lou: always home
+  const gm = house("grandma");
+  npcs.grandma = place(makeActor({ body: "elder_f_t", skin: SKINS[1], hair: 0xdddddd, shirt: 0x9d4edd, pants: 0x495057, style: "puffs" }), gm.fx + 1.6, gm.fz, gm.face === "n" ? Math.PI : 0);
+  // shopkeepers by their doors
+  const K = [["market", 2.4, -6.4, Math.PI * 0], ["toyswap", -6.4, 2, Math.PI / 2], ["cards", 6.4, 2, -Math.PI / 2], ["antique", 11.5, 33.6, Math.PI],
+    ["sports", 29.5, 31.2, Math.PI], ["shelter", -45.5, 31.5, Math.PI], ["garden", -32.5, 29.5, Math.PI]];
+  for (const [id, x, z, yaw] of K) npcs.keepers.push(place(seeded(id, { body: KEEPER_BODY[id] }), x, z, yaw));
+  npcs.flea = [];
+  [[-11, 32.6], [-1, 32.6], [-6, 42.6]].forEach(([x, z], k) => { const a = place(seeded("flea" + x + z, { body: FLEA_BODY[k] }), x, z, Math.PI); a.root.visible = false; npcs.flea.push(a); });
+  // shelter dogs
+  for (let k = 0; k < 3; k++) {
+    const d = makeDog([0xc68642, 0x3d3d3d, 0xf1e3c6][k], 0.9);
+    d.root.position.set(-48 + (k - 1) * 3, 0, 47); G.scene.add(d.root);
+    npcs.dogs.push({ d, tx: -48, tz: 47, wait: 0 });
+  }
+  // ice-cream truck
+  npcs.truck = makeTruck();
+}
+
+// Neighbours standing out front for today's yard sales and jobs.
+export function setHosts(daily) {
+  for (const id in npcs.hosts) { G.scene.remove(npcs.hosts[id].root); const i = all.indexOf(npcs.hosts[id]); if (i >= 0) all.splice(i, 1); }
+  npcs.hosts = {};
+  const want = new Set([...Object.keys(daily.sales), ...daily.jobs.filter((j) => !j.done).map((j) => j.house)]);
+  for (const id of want) {
+    const h = house(id), s = h.face === "n" ? -1 : 1;
+    const sale = !!daily.sales[id];
+    const x = sale ? h.sx : h.fx + 1.6, z = sale ? h.sz - s * 1.1 : h.fz;
+    // a neighbour is never wearing Grandma's or a shopkeeper's body
+    npcs.hosts[id] = place(seeded(h.name, { body: neighbourBody(h.name) }), x, z, h.face === "n" ? Math.PI : 0);
+  }
+}
+function neighbourBody(name) {
+  const keep = new Set(Object.values(KEEPER_BODY));
+  const pool = ADULTS.filter((b) => !keep.has(b));
+  let hsh = 0; for (const ch of name) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+  return pool[hsh % pool.length];
+}
+export function hostGone(id) {
+  const a = npcs.hosts[id]; if (!a) return;
+  // after the handshake they head back inside (no cheer)
+  setTimeout(() => { G.scene.remove(a.root); const i = all.indexOf(a); if (i >= 0) all.splice(i, 1); delete npcs.hosts[id]; }, 600);
+}
+export function showFleaSellers(on) { for (const a of npcs.flea) a.root.visible = on; }
+
+// ---------------------------------------------------------------- lemonade customers
+// Walk in from up the road, stop at the counter, decide, walk off. decide() returns { buy, mood, say }.
+export function spawnCustomer(counter, decide) {
+  const side = Math.random() < 0.5 ? -1 : 1;
+  const sx = counter.x + side * rand(7, 11), sz = counter.z + counter.dir * 2.2;
+  const a = makeActor({ kid: Math.random() < 0.35 });
+  place(a, sx, sz, 0);
+  npcs.customers.push({ a, state: "in", tx: counter.x + rand(-0.6, 0.6), tz: counter.z + counter.dir * 1.25, ex: counter.x - side * rand(10, 14), counter, decide, t: 0 });
+}
+export function clearCustomers() {
+  for (const c of npcs.customers) removeActor(c.a);
+  npcs.customers = [];
+}
+
+// A bought drink in the customer's LEFT hand (Run It Up's "Drinking" clip drinks with that hand): a paper cup of
+// lemonade with a straw, or a mug of cocoa. Re-placed every frame off the hand bones, the way Run It Up places its
+// glasses: centred between the thumb and middle finger, its axis along the knuckles (ring -> index), so the open top
+// is on the thumb side.
+let cupParts = null;
+function cupMesh(kind, k) {
+  if (!cupParts) {
+    const C = (rt, rb, hh, seg = 14, open = false) => new THREE.CylinderGeometry(rt, rb, hh, seg, 1, open);
+    cupParts = {
+      cup: C(0.045, 0.034, 0.13, 14, true), base: C(0.034, 0.034, 0.008), liq: C(0.042, 0.035, 0.1), straw: C(0.005, 0.005, 0.12, 6),
+      mug: C(0.04, 0.04, 0.1, 14), handle: new THREE.TorusGeometry(0.026, 0.007, 6, 12, Math.PI),
+      paper: new THREE.MeshStandardMaterial({ color: 0xfff7e0, roughness: 0.8, side: THREE.DoubleSide }),
+      lemon: new THREE.MeshStandardMaterial({ color: 0xffe066, roughness: 0.3 }),
+      cocoa: new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.4 }),
+      mugMat: new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.5 }),
+      strawMat: new THREE.MeshStandardMaterial({ color: 0xff5d8f, roughness: 0.6 })
+    };
+  }
+  const P = cupParts, g = new THREE.Group();
+  const put = (geo, mat, y, x = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, 0); m.rotation.z = rz; g.add(m); };
+  if (kind === "cocoa") { put(P.mug, P.mugMat, 0); put(P.liq, P.cocoa, 0.008); const hd = new THREE.Mesh(P.handle, P.mugMat); hd.position.set(0.04, 0, 0); hd.rotation.z = -Math.PI / 2; g.add(hd); }
+  else { put(P.cup, P.paper, 0); put(P.base, P.paper, -0.061); put(P.liq, P.lemon, -0.01); put(P.straw, P.strawMat, 0.09, 0.012, 0.18); }
+  g.scale.setScalar(k);
+  const w = new THREE.Group(); w.add(g); w.matrixAutoUpdate = false;
+  return w;
+}
+export function giveCup(a, kind) {
+  if (!a.bone || !a.bone("LeftHand")) return null;
+  const w = cupMesh(kind, a.height / 1.76);   // sized for this body (Run It Up's people are 1.76 m)
+  a.root.add(w); a.cup = w;
+  placeCup(a);
+  return w;
+}
+const _cA = new THREE.Vector3(), _cB = new THREE.Vector3(), _cC = new THREE.Vector3(), _cUp = new THREE.Vector3(), _cQ = new THREE.Quaternion(), _cM = new THREE.Matrix4(), _cI = new THREE.Matrix4(), _c1 = new THREE.Vector3(1, 1, 1), _cY = new THREE.Vector3(0, 1, 0);
+function placeCup(a) {
+  const w = a.cup; if (!w) return;
+  a.root.updateMatrixWorld(true);
+  const th = a.bone("LeftHandThumb2"), md = a.bone("LeftHandMiddle2"), ix = a.bone("LeftHandIndex1"), rg = a.bone("LeftHandRing1");
+  if (th && md && ix && rg) {
+    th.getWorldPosition(_cA); md.getWorldPosition(_cB); _cC.copy(_cA).add(_cB).multiplyScalar(0.5);
+    ix.getWorldPosition(_cA); rg.getWorldPosition(_cB); _cUp.copy(_cA).sub(_cB).normalize();
+  } else { a.bone("LeftHand").getWorldPosition(_cC); _cUp.set(0, 1, 0); }
+  _cQ.setFromUnitVectors(_cY, _cUp);
+  _cM.compose(_cC, _cQ, _c1);
+  w.matrix.multiplyMatrices(_cI.copy(a.root.matrixWorld).invert(), _cM);
+  w.matrixWorldNeedsUpdate = true;
+}
+function removeActor(a) { G.scene.remove(a.root); const i = all.indexOf(a); if (i >= 0) all.splice(i, 1); }
+
+// ---------------------------------------------------------------- puppy (dream)
+export function setPuppy(on) {
+  if (on && !npcs.puppy) { npcs.puppy = makeDog(0xe9c46a, 0.75); npcs.puppy.root.position.set(G.pos.x - 1.5, 0, G.pos.z); G.scene.add(npcs.puppy.root); }
+  if (!on && npcs.puppy) { G.scene.remove(npcs.puppy.root); npcs.puppy = null; }
+}
+
+// ---------------------------------------------------------------- ice-cream truck
+function makeTruck() {
+  const B = new Batch();
+  B.box(0, 0.45, 0, 2.2, 2.1, 4.6, 0xffffff);
+  B.box(0, 0.45, 1.75, 2.22, 1.0, 1.1, 0xff8fab);
+  B.box(0, 1.5, 1.9, 2.1, 0.7, 0.9, 0xbde0fe);
+  B.box(1.12, 1.25, -0.6, 0.05, 0.9, 2.2, 0x90e0ef);
+  for (const z of [-1.6, -0.4, 0.8]) B.add(GEO.ball, 1.13, 2.1, z, 0.12, 0.25, 0.25, [0xff006e, 0xffbe0b, 0x8ac926][Math.round(z + 2) % 3]);
+  B.add(GEO.cone, 0, 3.45, -0.8, 0.45, 0.9, 0.45, 0xf4a261, 0, Math.PI);      // upside-down cone on the roof
+  B.add(GEO.ball, 0, 3.55, -0.8, 0.5, 0.45, 0.5, 0xffc8dd);
+  for (const x of [-1.05, 1.05]) for (const z of [-1.5, 1.5]) B.add(GEO.cyl, x, 0.42, z, 0.42, 0.25, 0.42, 0x222222, 0, 0, Math.PI / 2);
+  const m = B.build(vcMat()); m.matrixAutoUpdate = true;
+  const root = new THREE.Group(); root.add(m); G.scene.add(root);
+  const loop = [[-18, -18], [18, -18], [18, 18], [-18, 18]];
+  return { root, loop, seg: 0, t: 0, stopped: false, x: -18, z: -18 };
+}
+
+// ---------------------------------------------------------------- update
+export function updateNpcs(dt) {
+  const px = G.pos.x, pz = G.pos.z;
+  for (const w of npcs.walkers) {
+    if (w.wait > 0) { w.wait -= dt; w.a.update(dt, 0); continue; }
+    const dx = w.to.x - w.a.root.position.x, dz = w.to.z - w.a.root.position.z, d = Math.hypot(dx, dz);
+    if (d < 0.2) { const opts = neighbors(w.to).filter((n) => n !== w.from); w.from = w.to; w.to = pick(opts.length ? opts : neighbors(w.to)); if (Math.random() < 0.2) w.wait = rand(1, 3); continue; }
+    w.a.root.position.x += dx / d * w.speed * dt; w.a.root.position.z += dz / d * w.speed * dt;
+    w.a.root.rotation.y = Math.atan2(dx, dz);
+    w.a.update(dt, w.speed);
+    if (!w.waved && Math.hypot(px - w.a.root.position.x, pz - w.a.root.position.z) < 3) { w.waved = true; w.a.emote(pick(["👋", "😊", "🙂"]), 1.6); }
+    if (w.waved && Math.hypot(px - w.a.root.position.x, pz - w.a.root.position.z) > 12) w.waved = false;
+  }
+  // face the player when close
+  const look = (a) => { const dx = px - a.root.position.x, dz = pz - a.root.position.z; if (dx * dx + dz * dz < 36) a.root.rotation.y = Math.atan2(dx, dz); a.update(dt, 0); };
+  for (const id in npcs.hosts) look(npcs.hosts[id]);
+  for (const a of npcs.keepers) look(a);
+  look(npcs.grandma);
+  for (const a of npcs.flea) if (a.root.visible) look(a);
+  // customers
+  for (let i = npcs.customers.length - 1; i >= 0; i--) {
+    const c = npcs.customers[i], p = c.a.root.position;
+    c.t += dt;
+    if (c.state === "in" || c.state === "out" || c.state === "step") {
+      const tx = c.state === "in" ? c.tx : c.state === "step" ? c.sx : c.ex;
+      const tz = c.state === "in" ? c.tz : c.state === "step" ? c.sz : c.counter.z + c.counter.dir * 2.2;
+      const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz), sp = c.state === "step" ? 1.3 : 2.4;
+      if (d < 0.15) {
+        if (c.state === "in") { c.state = "wait"; c.t = 0; c.a.root.rotation.y = Math.atan2(c.counter.x - p.x, c.counter.z - p.z); }
+        else if (c.state === "step") {
+          // stand off to the side of the stand, half turned to it, and drink (Run It Up's "Drinking", 8.9 s)
+          c.state = "drink"; c.a.root.rotation.y = Math.atan2(c.counter.x - p.x, c.counter.z - p.z) + c.turn;
+          c.drinkT = c.a.play("drink_stand") || 0;
+        } else { removeActor(c.a); npcs.customers.splice(i, 1); continue; }
+      } else { p.x += dx / d * sp * dt; p.z += dz / d * sp * dt; c.a.root.rotation.y = Math.atan2(dx, dz); }
+      c.a.update(dt, d < 0.15 ? 0 : sp);
+    } else if (c.state === "wait") {
+      c.a.update(dt, 0);
+      if (c.t > 0.7 && !c.decided) {
+        c.decided = true;
+        const r = c.decide();
+        c.a.emote(r.mood, 1.8);
+        // bought one: the cup goes in their hand, they step aside, drink it, then walk off with it. No cheer (user:
+        // walk off after drinking, no squat-and-celebrate). A stand-in figure (body not loaded yet) just walks off.
+        if (r.buy && c.a.has && c.a.has("drink_stand") && giveCup(c.a, r.drink)) {
+          const away = c.ex > c.tx ? 1 : -1;
+          c.sx = c.tx + away * rand(1.8, 2.6); c.sz = c.counter.z + c.counter.dir * rand(2.1, 2.9); c.turn = away * rand(0.5, 0.9);
+          c.drinker = true; npcs.drinks = (npcs.drinks || 0) + 1;
+        }
+      }
+      if (c.t > (c.drinker ? 1.4 : 2.0)) c.state = c.drinker ? "step" : "out";
+    } else if (c.state === "drink") {
+      c.a.update(dt, 0);
+      c.drinkT -= dt;
+      if (c.drinkT <= 0) c.state = "out";
+    }
+    if (c.a.cup) placeCup(c.a);
+  }
+  // shelter dogs
+  for (const o of npcs.dogs) {
+    const p = o.d.root.position;
+    if (o.wait > 0) { o.wait -= dt; o.d.update(dt, 0); continue; }
+    const dx = o.tx - p.x, dz = o.tz - p.z, d = Math.hypot(dx, dz);
+    if (d < 0.2) { o.tx = rand(-52.5, -43.5); o.tz = rand(42, 52.5); o.wait = rand(0.5, 2.5); continue; }
+    p.x += dx / d * 2 * dt; p.z += dz / d * 2 * dt; o.d.root.rotation.y = Math.atan2(dx, dz); o.d.update(dt, 2);
+  }
+  // puppy follows a step behind
+  if (npcs.puppy) {
+    const p = npcs.puppy.root.position;
+    const bx = px - Math.sin(G.yaw) * 1.4 + Math.cos(G.yaw) * 0.9, bz = pz - Math.cos(G.yaw) * 1.4 - Math.sin(G.yaw) * 0.9;
+    const dx = bx - p.x, dz = bz - p.z, d = Math.hypot(dx, dz);
+    const sp = d > 0.4 ? Math.min(9, d * 3) : 0;
+    if (d > 20) { p.x = bx; p.z = bz; }
+    else if (sp) { p.x += dx / d * sp * dt; p.z += dz / d * sp * dt; npcs.puppy.root.rotation.y = Math.atan2(dx, dz); }
+    npcs.puppy.update(dt, sp);
+  }
+  // truck
+  const T = npcs.truck;
+  if (T) {
+    const a = T.loop[T.seg], b = T.loop[(T.seg + 1) % 4];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const near = Math.hypot(px - T.x, pz - T.z) < 4.5;
+    T.stopped = near;
+    if (!near) { T.t += dt * 3 / len; if (T.t >= 1) { T.t = 0; T.seg = (T.seg + 1) % 4; } }
+    T.x = a[0] + (b[0] - a[0]) * T.t; T.z = a[1] + (b[1] - a[1]) * T.t;
+    T.root.position.set(T.x, 0, T.z);
+    T.root.rotation.y = Math.atan2(b[0] - a[0], b[1] - a[1]);
+  }
+  // hide far-away people
+  const cx = G.camera.position.x, cz = G.camera.position.z;
+  for (const a of all) {
+    const p = a.root.position, far = (p.x - cx) ** 2 + (p.z - cz) ** 2 > 55 * 55;
+    if (a.root.userData.hide !== far) { a.root.userData.hide = far; a.body.visible = !far; }
+  }
+}
+export { HOUSES };

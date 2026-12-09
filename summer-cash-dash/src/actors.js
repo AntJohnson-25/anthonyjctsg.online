@@ -1,0 +1,189 @@
+// CHARACTER SLOT. Every person in the game comes from makeActor(). These are simple stand-in "toy" figures
+// until the user's own character models arrive. To swap in real bodies, keep the same small API:
+//   const a = makeActor(opts);  scene.add(a.root);  a.update(dt, speedMetresPerSecond);
+//   a.emote("😋", seconds);  a.cheer(seconds);  a.root.rotation.y = yaw   (the model faces +z)
+// opts: { kid, skin, shirt, pants, hair, style: "short"|"long"|"puffs"|"bald", scale }
+import * as THREE from "three";
+import { emojiSprite, emojiTexture } from "./world.js";
+import { pick } from "./util.js";
+import { Body, bodyModel, heroDef, ADULTS, YOUNG } from "./bodies.js";
+
+export const SKINS = [0xffdbac, 0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0x5c3a1e];
+export const HAIRS = [0x2b1b0e, 0x4a2c17, 0x7b4a1e, 0xc68b3e, 0xe8c07a, 0x1a1a1a, 0x9b9b9b];
+export const SHIRTS = [0xff006e, 0x3a86ff, 0xffbe0b, 0x8338ec, 0x06d6a0, 0xfb5607, 0xef476f, 0x118ab2, 0x8ac926];
+export const PANTS = [0x264653, 0x1d3557, 0x6d597a, 0x386641, 0x495057, 0x7f5539];
+
+const mats = {};
+const mat = (c) => mats[c] || (mats[c] = new THREE.MeshLambertMaterial({ color: c }));
+const G = {
+  box: new THREE.BoxGeometry(1, 1, 1),
+  head: new THREE.SphereGeometry(1, 14, 10),
+  hair: new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+  limb: new THREE.CapsuleGeometry(0.5, 1, 3, 8)
+};
+let shadowTex = null;
+function shadow() {
+  if (!shadowTex) {
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+    gr.addColorStop(0, "rgba(0,0,0,0.35)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    shadowTex = new THREE.CanvasTexture(c);
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.1; m.renderOrder = 1;
+  return m;
+}
+const part = (geo, color, sx, sy, sz, x, y, z) => { const m = new THREE.Mesh(geo, mat(color)); m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.castShadow = true; return m; };
+
+// A townsperson. o.body = a townsfolk body id (bodies.js TOWN); otherwise one is picked: a kid or teen when o.kid,
+// a grown-up otherwise, the same one every time for the same o.seed. If that body has loaded the actor is built
+// from it; if not, a stand-in figure is made now and swapped for the body when it arrives (upgradeActors).
+const pending = [];
+export function makeActor(o = {}) {
+  const pool = o.kid ? YOUNG : ADULTS;
+  let id = o.body;
+  if (!id) {
+    if (o.seed) { let hsh = 7; for (const ch of o.seed) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0; id = pool[hsh % pool.length]; }
+    else id = pick(pool);
+  }
+  const M = bodyModel(id), def = heroDef(id);
+  if (M && def) return makeHero(def, M);
+  const a = makeToy(o);
+  if (def) pending.push({ a, id });
+  return a;
+}
+// A body has loaded: every stand-in waiting for it becomes the real thing, in place (same root, position, facing).
+export function upgradeActors(id) {
+  const M = bodyModel(id), def = heroDef(id);
+  if (!M || !def) return;
+  for (let i = pending.length - 1; i >= 0; i--) {
+    if (pending[i].id !== id) continue;
+    attachBody(pending[i].a, def, M);
+    pending.splice(i, 1);
+  }
+}
+function makeToy(o = {}) {
+  const skin = o.skin ?? pick(SKINS), shirt = o.shirt ?? pick(SHIRTS), pants = o.pants ?? pick(PANTS), hair = o.hair ?? pick(HAIRS);
+  const style = o.style || pick(["short", "short", "long", "puffs"]);
+  const root = new THREE.Group();
+  const body = new THREE.Group(); root.add(body);
+  const s = o.scale || (o.kid ? 0.72 : 0.95);
+  body.scale.setScalar(s);
+  // legs (pivot at the hip)
+  const legs = [-0.14, 0.14].map((x) => {
+    const p = new THREE.Group(); p.position.set(x, 0.92, 0);
+    p.add(part(G.limb, pants, 0.24, 0.5, 0.24, 0, -0.42, 0));
+    p.add(part(G.box, 0x222222, 0.24, 0.14, 0.34, 0, -0.86, 0.05));
+    body.add(p); return p;
+  });
+  body.add(part(G.box, shirt, 0.62, 0.72, 0.36, 0, 1.28, 0));
+  body.add(part(G.box, pants, 0.6, 0.16, 0.35, 0, 0.96, 0));
+  const arms = [-0.41, 0.41].map((x) => {
+    const p = new THREE.Group(); p.position.set(x, 1.58, 0);
+    p.add(part(G.limb, shirt, 0.19, 0.38, 0.19, 0, -0.22, 0));
+    p.add(part(G.head, skin, 0.1, 0.1, 0.1, 0, -0.56, 0));
+    body.add(p); return p;
+  });
+  const head = new THREE.Group(); head.position.set(0, 2.0, 0); body.add(head);
+  head.add(part(G.head, skin, 0.34, 0.36, 0.34, 0, 0, 0));
+  for (const x of [-0.12, 0.12]) head.add(part(G.box, 0x1b1b1b, 0.06, 0.08, 0.03, x, 0.03, 0.32));
+  head.add(part(G.box, 0xd16b6b, 0.12, 0.03, 0.03, 0, -0.12, 0.31));
+  if (style !== "bald") head.add(part(G.hair, hair, 0.37, 0.39, 0.37, 0, 0.02, -0.01));
+  if (style === "long") head.add(part(G.box, hair, 0.62, 0.62, 0.18, 0, -0.25, -0.24));
+  if (style === "puffs") for (const x of [-0.3, 0.3]) head.add(part(G.head, hair, 0.16, 0.16, 0.16, x, 0.25, -0.05));
+  root.add(shadow());
+
+  const a = {
+    root, body, legs, arms, head, phase: Math.random() * 6, cheerT: 0, emoteS: null, emoteT: 0, height: 2.35 * s,
+    update(dt, speed = 0) {
+      const k = Math.min(1, speed / 3.5);
+      a.phase += dt * (4 + speed * 2.2);
+      const sw = Math.sin(a.phase) * 0.75 * k;
+      a.legs[0].rotation.x = sw; a.legs[1].rotation.x = -sw;
+      if (a.cheerT > 0) {
+        a.cheerT -= dt;
+        const w = Math.sin(a.phase * 2) * 0.25;
+        a.arms[0].rotation.set(0, 0, -2.6 + w); a.arms[1].rotation.set(0, 0, 2.6 - w);
+        a.body.position.y = Math.abs(Math.sin(a.phase * 1.6)) * 0.25;
+      } else {
+        a.arms[0].rotation.set(-sw * 0.9, 0, -0.08); a.arms[1].rotation.set(sw * 0.9, 0, 0.08);
+        a.body.position.y = speed > 0.2 ? Math.abs(Math.sin(a.phase)) * 0.06 : Math.sin(a.phase * 0.5) * 0.015;
+      }
+      if (a.emoteS) {
+        a.emoteT -= dt;
+        a.emoteS.position.y = a.height + 0.55 + Math.max(0, 0.3 - (2.2 - a.emoteT) * 0.6);
+        if (a.emoteT <= 0) { a.root.remove(a.emoteS); a.emoteS = null; }
+      }
+    },
+    emote(e, secs = 2.2) {
+      if (a.emoteS) a.root.remove(a.emoteS);
+      a.emoteS = emojiSprite(e, 0.9); a.emoteS.position.y = a.height + 0.6;
+      a.root.add(a.emoteS); a.emoteT = secs;
+    },
+    cheer(secs = 1.5) { a.cheerT = secs; }
+  };
+  return a;
+}
+
+// The user's own characters (bodies.js): same API as makeActor, plus hold(key) / play(key) for clips.
+// def = a HEROES entry, M = its loaded model (loadBody).
+export function makeHero(def, M) {
+  const root = new THREE.Group();
+  root.add(shadow());
+  const a = {
+    root, body: null, emoteS: null, emoteT: 0, height: def.h, cheerT: 0,
+    emote(e, secs = 2.2) {
+      if (a.emoteS) a.root.remove(a.emoteS);
+      a.emoteS = emojiSprite(e, 0.9); a.emoteS.position.y = a.height + 0.6;
+      a.root.add(a.emoteS); a.emoteT = secs;
+    }
+  };
+  attachBody(a, def, M);
+  return a;
+}
+// Put a real body into an actor (new, or a stand-in being swapped): the clip player drives it from then on.
+function attachBody(a, def, M) {
+  const b = new Body(M, def.sex, def.h);
+  if (a.body) { b.body.visible = a.body.visible; a.root.remove(a.body); }
+  a.root.add(b.body);
+  a.body = b.body; a.hero = b; a.height = def.h; a.bodyId = def.id;
+  a.update = (dt, speed = 0) => {
+    if (b.body.visible) b.update(dt, speed);    // hidden far away: no point posing it
+    if (a.emoteS) {
+      a.emoteT -= dt;
+      a.emoteS.position.y = a.height + 0.55 + Math.max(0, 0.3 - (2.2 - a.emoteT) * 0.6);
+      if (a.emoteT <= 0) { a.root.remove(a.emoteS); a.emoteS = null; }
+    }
+  };
+  a.cheer = () => { if (!b.shot) b.play("victory", 1.6); };
+  a.hold = (k) => b.hold(k);
+  a.play = (k, rate, to) => b.play(k, rate, to);
+  a.has = (k) => !!M.clips[k];
+  // a bone by its Mixamo name (no prefix), e.g. "LeftHand"; null if this body hasn't got it
+  a.bone = (n) => { const i = M.BN[n]; return i === undefined ? null : b.bones[i]; };
+}
+
+// A dog for dog-walking, the shelter and the puppy dream.
+export function makeDog(color = 0xc68642, scale = 1) {
+  const root = new THREE.Group(); const b = new THREE.Group(); root.add(b); b.scale.setScalar(scale);
+  b.add(part(G.box, color, 0.4, 0.38, 0.8, 0, 0.5, 0));
+  const head = part(G.box, color, 0.34, 0.32, 0.34, 0, 0.78, 0.48); b.add(head);
+  b.add(part(G.box, 0x222222, 0.1, 0.08, 0.06, 0, 0.74, 0.66));
+  for (const x of [-0.13, 0.13]) b.add(part(G.box, 0x6f4518, 0.08, 0.2, 0.12, x, 0.98, 0.42));
+  const legs = [];
+  for (const x of [-0.14, 0.14]) for (const z of [-0.28, 0.28]) { const l = part(G.box, color, 0.1, 0.34, 0.1, x, 0.17, z); b.add(l); legs.push(l); }
+  const tail = part(G.box, color, 0.07, 0.07, 0.32, 0, 0.72, -0.52); tail.rotation.x = 0.6; b.add(tail);
+  root.add(shadow());
+  let ph = Math.random() * 6;
+  return {
+    root, update(dt, speed = 0) {
+      ph += dt * (6 + speed * 3);
+      const k = Math.min(1, speed / 3);
+      legs.forEach((l, i) => { l.rotation.x = Math.sin(ph + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI : 0)) * 0.7 * k; });
+      tail.rotation.y = Math.sin(ph * 2.2) * 0.6;
+      b.position.y = speed > 0.2 ? Math.abs(Math.sin(ph)) * 0.05 : 0;
+    }
+  };
+}
+export { emojiTexture };

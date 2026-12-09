@@ -1,0 +1,62 @@
+// Odd jobs: neighbours with a ❗ have one job each day; Grandma Lou always has one (a little less pay).
+// Mowing and watering are mini-games; washing the car and walking the dog happen out in the town (fieldjobs.js).
+// Every job ends with a handshake with the client, then the pay.
+import { S, earn, sticker, emit, save } from "../state.js";
+import { JOBS } from "../econ.js";
+import { house } from "../town.js";
+import { panel, h, btn, coin, toast } from "../ui.js";
+import { playMini } from "../minigames.js";
+import { hostGone, npcs } from "../npcs.js";
+import { G } from "../ctx.js";
+import { FIELD, startFieldJob, shakeHands } from "./fieldjobs.js";
+
+export const jobAt = (id) => S.daily.jobs.find((j) => j.house === id && !j.done);
+const GRANDMA_ORDER = ["water", "carwash", "mow", "dogwalk"];
+export const grandmaJob = () => (S.daily.grandmaJobs < 4 ? GRANDMA_ORDER[S.daily.grandmaJobs % 4] : null);
+
+export function openJob(houseId) {
+  const isGrandma = houseId === "grandma";
+  const hs = house(houseId);
+  if (G.job) { toast("Finish the job you're on first!", { icon: G.job.type === "dogwalk" ? "🐕" : "🧽" }); return; }
+  const type = isGrandma ? grandmaJob() : jobAt(houseId)?.type;
+  // what Grandma Lou says as it opens: broke -> her $5, no job left -> thanks, else the offer
+  const broke = isGrandma && S.wallet === 0 && !S.backpack.length && !S.daily.grandmaGift && S.supplies.cups === 0;
+  const sayKey = broke ? "grandmabroke" : !type ? (isGrandma ? "grandmadone" : "jobsdone") : isGrandma ? "grandmajob" : "job";
+  const p = panel({ title: hs.name, icon: isGrandma ? "👵" : "🏠", sayKey });
+  // Grandma helps out if you're totally broke
+  if (broke) {
+    p.body.append(h("p", { class: "say" }, "Oh sweetie, your wallet is empty! Here's $5 to get you started. 💝"),
+      btn("Thank you, Grandma!", () => { S.daily.grandmaGift = true; earn(5, "gift"); p.close(); toast("Grandma gave you $5!", { icon: "👵", say: true, key: "grandmagift" }); }, { icon: "🤗", cls: "go" }));
+    return;
+  }
+  if (!type) {
+    p.body.append(h("p", { class: "say" }, isGrandma ? "You've helped me so much today! Go have some fun, sweetie. 🍪" : "Thanks for your help today!"));
+    p.body.append(btn("Bye!", () => p.close(), { icon: "👋" }));
+    return;
+  }
+  const J = JOBS[type];
+  const pay = isGrandma ? Math.max(2, J.pay - 1) : J.pay;
+  const client = { houseId, name: hs.name, actor: isGrandma ? npcs.grandma : npcs.hosts[houseId] };
+  // shake on it, then get paid; after() = the field job's clean-up (the car drives off, the dog goes home)
+  const finish = (stars, after) => shakeHands(client.actor, () => {
+    if (after) after();
+    const total = pay + (stars - 1);
+    earn(total, "jobs");
+    sticker("firstjob");
+    if (isGrandma) S.daily.grandmaJobs++;
+    else { const jb = jobAt(houseId); if (jb) jb.done = true; hostGone(houseId); }
+    toast(`${hs.name}: "Thank you!" You earned $${total}`, { icon: "💰", say: true, key: "jobdone" });
+    emit("progress", "job");
+    save(); G.refreshWorld();
+  });
+  p.body.append(
+    h("div", { class: "jobcard" }, h("div", { class: "jicon" }, J.icon), h("div", null, h("div", { class: "big" }, J.name), h("div", null, "Pays ", coin(pay), " (more for ⭐⭐⭐!)"))),
+    h("p", { class: "say" }, isGrandma ? "Could you help me out, sweetie?" : "Hi! Can you help me with a job today?"),
+    btn("Let's do it!", () => {
+      p.close(true);
+      if (FIELD[type]) startFieldJob(type, client, finish);
+      else playMini(type, { icon: J.icon, doneLabel: "Get paid", doneIcon: "💰", onDone: (stars) => finish(stars) });
+    }, { icon: "💪", cls: "go" }),
+    btn("Maybe later", () => p.close(), { icon: "👋" })
+  );
+}

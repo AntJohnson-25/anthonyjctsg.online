@@ -1,0 +1,496 @@
+// Summer Cash Dash: boot, the game loop, the player, camera, places you can use, the guide arrow + auto-walk,
+// the day clock and the HUD.
+import * as THREE from "three";
+import * as E from "./econ.js";
+import { G, MOBILE } from "./ctx.js";
+import { buildWorld, collide, updateWorld, setSky, marker, setBubble, showSale, showFlea, showGift, showDream, world } from "./world.js";
+import { initNpcs, updateNpcs, setHosts, showFleaSellers, setPuppy, npcs, KEEPER_BODY } from "./npcs.js";
+import { makeActor, makeHero, upgradeActors, SHIRTS } from "./actors.js";
+import { heroDef, loadBody, bodyModel, loadTown } from "./bodies.js";
+import { Batch, GEO, vcMat } from "./batch.js";
+import { Input, initInput, pollInput } from "./input.js";
+import { S, on, save, startDay, clockText } from "./state.js";
+import { settings } from "./save.js";
+import { HOUSES, SPOTS, ROADS, START, TREEHOUSE, house } from "./town.js";
+import { h, btn, panel, toast, anyPanel, blocking, closeTop, closeAll } from "./ui.js";
+import { loadAudio, unlockAudio, Music, speak, sfx } from "./audio.js";
+import { Mini } from "./minigames.js";
+import { currentGoal } from "./goals.js";
+import { openJob, jobAt, grandmaJob } from "./hustles/jobs.js";
+import { openMarket, openStandSpot, updateStand, closeStand } from "./hustles/lemonade.js";
+import { openSale, openShop, openBackpack } from "./hustles/yardsale.js";
+import { openShineCam, film } from "./hustles/influencer.js";
+import * as SC from "./screens.js";
+import { clamp, lerp } from "./util.js";
+import { findPath } from "./path.js";
+import { setQuality, setupRenderer, followSun, dropShadows } from "./look.js";
+import { makeVehicle, vehicleReady, initVehicleEnv } from "./vehicles.js";
+import { initStreets, loadStreets, updateStreets } from "./streets.js";
+import { initHomeTrail, updateHomeTrail } from "./hometrail.js";
+import { initFieldJobs, updateFieldJobs, jobSpots, cancelFieldJob } from "./hustles/fieldjobs.js";
+
+// ---------------------------------------------------------------- renderer + scene
+const canvas = document.getElementById("game");
+// Graphics: "fancy" (Run It Up-style shadows + materials), "fast", or "auto" (fancy, drops shadows on a slow device)
+const GFX = settings().gfx || "auto";
+setQuality(GFX === "fast" ? "fast" : "fancy");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: (window.devicePixelRatio || 1) < 2, powerPreference: "high-performance" });
+setupRenderer(renderer);
+initVehicleEnv(renderer);
+// auto: after the first few seconds of play, if frames average under ~24 fps for 6 s, the sun's shadows go
+// (the biggest cost) and the pixel ratio drops to 1
+const AQ = { t: 0, n: 0, sum: 0, done: GFX !== "auto" };
+function autoQuality(dt) {
+  if (AQ.done || !G.playing) return;
+  AQ.t += dt;
+  if (AQ.t < 4) return;
+  AQ.sum += dt; AQ.n++;
+  if (AQ.sum < 6) return;
+  const fps = AQ.n / AQ.sum;
+  AQ.done = true;
+  if (fps < 30) { dropShadows(); G.prCap = 1; resize(); console.log("[Summer Cash Dash] auto graphics: " + fps.toFixed(0) + " fps, shadows off"); }
+}
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 330);
+G.scene = scene; G.camera = camera; G.renderer = renderer;
+function resize() {
+  const w = innerWidth, hh = innerHeight;
+  // phones/tablets: 1.3 (a 3x phone screen at 1.5 is ~2x the pixels for little gain at arm's length)
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, G.prCap || (MOBILE ? 1.3 : 1.5)));
+  renderer.setSize(w, hh, false);
+  camera.aspect = w / hh; camera.fov = w < hh ? 68 : 55; camera.updateProjectionMatrix();
+  // closer on the kid (2026-12-08: was 14 / 12); pinch / wheel still zooms -5..+6 from here
+  G.camDist = w < hh ? 10.5 : 9;
+}
+addEventListener("resize", resize); resize();
+
+buildWorld(scene);
+initNpcs();
+initStreets();
+
+// ---------------------------------------------------------------- the player + rides
+let player = null;
+const rides = {};
+function makePlayer() {
+  if (player) scene.remove(player.root);
+  const i = Math.max(0, ["🦁", "🐼", "🦄", "🐸", "🐯", "🐙", "🦋", "🐬"].indexOf(S.avatar));
+  // the player's own character (bodies.js), or a stand-in figure if it couldn't load
+  const def = heroDef(S.hero || "kid_f"), M = def && bodyModel(def.id);
+  player = M ? makeHero(def, M) : makeActor({ kid: true, shirt: SHIRTS[i % SHIRTS.length], skin: S.skin, hair: S.hair, style: S.style });
+  G.player = player;
+  scene.add(player.root);
+  // bike + cart ride under the kid (shown once that dream is owned): the Meshy e-bike and golf cart (vehicles.js);
+  // a simple block stand-in until the file has loaded
+  const b = new Batch();
+  for (const z of [-0.55, 0.55]) b.add(GEO.cyl, 0.04, 0.36, z, 0.36, 0.08, 0.36, 0x222222, 0, 0, Math.PI / 2);
+  b.add(GEO.box, 0, 0.36, 0, 0.08, 0.08, 1.1, 0xff006e); b.add(GEO.box, 0, 0.36, 0.45, 0.08, 0.6, 0.08, 0xff006e); b.add(GEO.box, 0, 0.95, 0.45, 0.6, 0.06, 0.06, 0x333333);
+  rides.bike = new THREE.Group(); rides.bike.add(b.build(vcMat())); player.root.add(rides.bike);
+  const k = new Batch();
+  k.box(0, 0.15, 0, 1.3, 0.45, 2.1, 0xf1f1f1); k.box(0, 0.6, -0.5, 0.9, 0.6, 0.15, 0x222222);
+  for (const x of [-0.7, 0.7]) for (const z of [-0.7, 0.7]) k.add(GEO.cyl, x, 0.28, z, 0.28, 0.25, 0.28, 0x222222, 0, 0, Math.PI / 2);
+  rides.kart = new THREE.Group(); rides.kart.add(k.build(vcMat())); player.root.add(rides.kart);
+  for (const id of ["ebike", "golfcart"]) if (vehicleReady(id)) meshyRide(id);
+  syncRides();
+}
+// Where the kid sits on each Meshy ride, in the ride's frame (nose +z): x across (+ = the kid's left), z along.
+const RIDE = { golfcart: { g: "kart", x: 0.34, z: -0.15 }, ebike: { g: "bike", x: 0, z: -0.12 } };
+function meshyRide(id) {
+  const R = RIDE[id], grp = rides[R.g];
+  if (!grp || grp.userData.meshy) return;
+  grp.userData.meshy = true;
+  for (const ch of [...grp.children]) grp.remove(ch);
+  const v = makeVehicle(id);
+  // the ride sits under the kid with the seat where the kid is (the kid stays at the group's origin)
+  v.position.set(-R.x, 0, -R.z);
+  grp.add(v);
+}
+function syncRides() {
+  if (!player) return;
+  const kart = S.dreamsOwned.includes("kart"), bike = !kart && S.dreamsOwned.includes("bike");
+  rides.kart.visible = kart; rides.bike.visible = bike;
+  // the kid sits lower in a kart and higher on a bike; the ride itself stays on the ground
+  // a real character sits (the Mixamo "seated" clip) with the hips at seat height; the stand-in just moves
+  const hero = !!player.hero;
+  if (player.hold) { player.holding = kart || bike ? "seated" : null; player.hold(player.holding); }
+  const lift = hero ? (kart ? -0.05 : bike ? 0.35 : 0) : kart ? -0.35 : bike ? 0.35 : 0;
+  player.root.userData.lift = lift;
+  rides.kart.position.y = -lift; rides.bike.position.y = -lift;
+}
+const speedNow = () => (S.dreamsOwned.includes("kart") ? 8.4 : S.dreamsOwned.includes("bike") ? 6.8 : 4.6) * (G.boost > 0 ? 1.35 : 1);
+
+// ---------------------------------------------------------------- guide arrow + beacon
+const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 12).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffbe0b }));
+arrow.visible = false; scene.add(arrow);
+const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 14, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xffbe0b, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false }));
+beacon.visible = false; scene.add(beacon);
+// glowing arrows on the street to the front door once it's getting late (hometrail.js)
+initHomeTrail(scene, (a, b) => roadPath(a, b));
+// the car wash + dog walk out in the town (their own arrows, spots and the handshake)
+initFieldJobs(scene);
+
+// Where an id is: house ids, SPOTS keys, "sale" / "job" (nearest), "stand".
+G.resolve = (id) => {
+  if (!S || !S.daily) return null;
+  if (id === "sale") {
+    let best = null;
+    for (const hid in S.daily.sales) if (S.daily.sales[hid].some((it) => !it.sold)) { const hs = house(hid), t = { x: hs.sx, z: hs.sz + (hs.face === "n" ? -1.4 : 1.4), label: hs.name + "'s yard sale" }; if (!best || dist(t) < dist(best)) best = t; }
+    return best;
+  }
+  if (id === "job") {
+    let best = null;
+    for (const j of S.daily.jobs) if (!j.done) { const hs = house(j.house), t = { x: hs.fx, z: hs.fz, label: hs.name }; if (!best || dist(t) < dist(best)) best = t; }
+    return best || (grandmaJob() ? G.resolve("grandma") : null);
+  }
+  if (id === "stand") id = "stand_home";
+  if (id === "flea" && !E.isWeekend(S.day)) return { ...SPOTS.flea, label: "Flea Market (weekends)" };
+  const hs = house(id); if (hs) return { x: hs.fx, z: hs.fz, label: hs.name };
+  const sp = SPOTS[id]; if (sp) return { x: sp.x, z: sp.z, label: sp.name };
+  if (id === "treehouse") return { x: TREEHOUSE.x + 0.4, z: TREEHOUSE.z + 2.6, label: "Treehouse" };
+  return null;
+};
+const dist = (t) => Math.hypot(t.x - G.pos.x, t.z - G.pos.z);
+G.setGuide = (id, auto) => {
+  const t = G.resolve(id);
+  if (!t) { toast(id === "sale" ? "No yard sales left today. Try tomorrow!" : "Nothing like that right now.", { icon: "🗺️", say: true, key: id === "sale" ? "nosales" : "nothing" }); return; }
+  G.guide = { ...t, id };
+  G.auto = auto ? (findPath(G.pos, t) || roadPath(G.pos, t)) : null;
+  speak((auto ? "Let's go to " : "Follow the arrow to ") + t.label + "!", "letsgo");
+  toast((auto ? "Walking to " : "Follow the arrow to ") + t.label, { icon: "➡️" });
+};
+// A route along the road grid (and round the square's buildings) so auto-walk never runs into a house.
+function roadPath(from, to) {
+  const inSq = (p) => Math.abs(p.x) < 15 && Math.abs(p.z) < 15;
+  const sqSide = (p) => (p.x < -1 ? -1 : 1);
+  const snap = (p) => {
+    if (inSq(p)) return { x: sqSide(p) * 6, z: 20, axis: "h", r: 20 };
+    let best = null;
+    for (const r of ROADS) {
+      const v = { x: r, z: clamp(p.z, -60, 60), axis: "v", r }, hz = { x: clamp(p.x, -60, 60), z: r, axis: "h", r };
+      for (const q of [v, hz]) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (!best || d < best.d) best = { ...q, d }; }
+    }
+    return best;
+  };
+  const inter = (a, t) => {
+    let best = null;
+    for (const r of ROADS) {
+      const q = a.axis === "v" ? { x: a.r, z: r } : { x: r, z: a.r };
+      const c = Math.abs(q.x - a.x) + Math.abs(q.z - a.z) + Math.abs(q.x - t.x) + Math.abs(q.z - t.z);
+      if (!best || c < best.c) best = { ...q, c };
+    }
+    return { x: best.x, z: best.z };
+  };
+  const pts = [];
+  if (inSq(from)) pts.push({ x: sqSide(from) * 6, z: from.z });
+  const a = snap(from), b = snap(to);
+  pts.push({ x: a.x, z: a.z });
+  if (!(a.axis === b.axis && a.r === b.r)) {
+    const ia = inter(a, b), ib = inter(b, ia);
+    pts.push(ia);
+    if (ia.x !== ib.x && ia.z !== ib.z) pts.push({ x: ia.x, z: ib.z });
+    pts.push(ib);
+  }
+  pts.push({ x: b.x, z: b.z });
+  if (inSq(to)) pts.push({ x: sqSide(to) * 6, z: to.z });
+  pts.push({ x: to.x, z: to.z });
+  return pts;
+}
+
+// ---------------------------------------------------------------- markers over places
+const RING = { sale: "#fb8500", job: "#e63946", shop: "#2a9d8f", film: "#ff006e", stand: "#ffbe0b", home: "#3a86ff", give: "#8ac926" };
+for (const hs of HOUSES) marker("h_" + hs.id, "🏠", hs.fx, 7.4, hs.z, RING.home);
+for (const id of ["market", "toyswap", "cards", "antique", "sports", "flea"]) marker(id, SPOTS[id].icon, SPOTS[id].x, 5.6, SPOTS[id].z - (id === "market" ? 1.5 : 0), RING.shop);
+marker("fountain", "📸", 0, 5.2, 3, RING.film); marker("skate", "📸", 53, 4.4, 33, RING.film);
+marker("shelter", "🐾", -48, 6.8, 33, RING.give); marker("garden", "🌻", -30, 3.4, 30, RING.give);
+for (const k in SPOTS) if (SPOTS[k].stand) marker(k, "🍋", SPOTS[k].x, 3.2, SPOTS[k].z, RING.stand).scale.set(1.25, 1.25, 1);
+marker("treehouse", "📸", TREEHOUSE.x, 8.2, TREEHOUSE.z, RING.film);
+const CAT_COL = { toys: 0xff8fab, cards: 0x3a86ff, vintage: 0x9d4edd, sports: 0x8ac926, music: 0xfb8500, books: 0xffd60a };
+
+G.refreshWorld = () => {
+  if (!S || !S.daily) return;
+  const M = world.markers;
+  for (const hs of HOUSES) {
+    const m = M["h_" + hs.id];
+    if (hs.id === "home") { setBubble(m, "🏠", RING.home); m.visible = true; m.position.set(hs.fx, 7.6, hs.z); m.userData.baseY = 7.6; continue; }
+    if (hs.id === "grandma") { const j = grandmaJob(); m.visible = !!j; if (j) setBubble(m, "❗", RING.job); continue; }
+    const sale = S.daily.sales[hs.id], live = sale && sale.some((it) => !it.sold), job = jobAt(hs.id);
+    showSale(hs.id, live ? sale : null, live ? sale.map((it) => CAT_COL[E.itemDef(it.id).cat]) : []);
+    if (live) { setBubble(m, "🏷️", RING.sale); m.visible = true; m.position.x = hs.sx; m.position.z = hs.sz; m.userData.baseY = 3.6; }
+    else if (job) { setBubble(m, "❗", RING.job); m.visible = true; m.position.x = hs.fx; m.position.z = hs.z; m.userData.baseY = 6.6; }
+    else m.visible = false;
+  }
+  const wk = E.isWeekend(S.day);
+  showFlea(wk); showFleaSellers(wk); M.flea.visible = wk;
+  for (const gv of E.GIVE) showGift(gv.id, !!S.gives[gv.id]);
+  showDream("treehouse", S.dreamsOwned.includes("treehouse")); showDream("art", S.dreamsOwned.includes("art"));
+  M.treehouse.visible = S.dreamsOwned.includes("treehouse");
+  setPuppy(S.dreamsOwned.includes("puppy"));
+  for (const k in SPOTS) if (SPOTS[k].stand) M[k].visible = !G.stand;
+  syncRides();
+  G.hud();
+};
+
+// ---------------------------------------------------------------- what you can use right here
+function interactables() {
+  const L = [];
+  const add = (id, x, z, icon, label, act, r = 2.6) => L.push({ id, x, z, icon, label, act, r });
+  // a job out in the town: its spots (scrub a side, get paid, give the dog back) and not the client's usual door
+  const busy = G.job ? G.job.client.houseId : null;
+  for (const s of jobSpots()) L.push(s);
+  for (const hs of HOUSES) {
+    if (hs.id === busy) continue;
+    if (hs.id === "home") { add("home", hs.fx, hs.fz, "🏠", "Go inside", SC.openHome); continue; }
+    if (hs.id === "grandma") { add("grandma", hs.fx + 1, hs.fz, "👵", "Grandma Lou", () => openJob("grandma")); continue; }
+    const sale = S.daily.sales[hs.id];
+    if (sale && sale.some((it) => !it.sold)) add(hs.id, hs.sx, hs.sz, "🏷️", "Yard sale", () => openSale(hs.id), 2.8);
+    else if (jobAt(hs.id)) add(hs.id, hs.fx, hs.fz, E.JOBS[jobAt(hs.id).type].icon, "Job: " + E.JOBS[jobAt(hs.id).type].name, () => openJob(hs.id));
+  }
+  add("market", SPOTS.market.x, SPOTS.market.z, "🛒", "Corner Market", openMarket, 3);
+  for (const id of ["toyswap", "cards", "antique", "sports"]) add(id, SPOTS[id].x, SPOTS[id].z, SPOTS[id].icon, "Sell at " + E.SHOPS[id].name, () => openShop(id), 3);
+  add("flea", SPOTS.flea.x, SPOTS.flea.z, "⛺", "Flea Market", fleaMenu, 3.2);
+  add("fountain", SPOTS.fountain.x, SPOTS.fountain.z, "💃", "Film a dance", () => film("dance"), 3);
+  add("skate", SPOTS.skate.x, SPOTS.skate.z, "🛹", "Film skate tricks", () => film("skate"), 3);
+  add("shelter", SPOTS.shelter.x, SPOTS.shelter.z, "🐾", "Animal Shelter", () => SC.openGive("shelter"), 3);
+  add("garden", SPOTS.garden.x, SPOTS.garden.z, "🌻", "Community Garden", () => SC.openGive("garden"), 3);
+  for (const k in SPOTS) if (SPOTS[k].stand && (!G.stand || G.stand.spot === SPOTS[k].stand)) add(k, SPOTS[k].x, SPOTS[k].z, "🍋", G.stand ? "My stand" : "Lemonade stand", () => openStandSpot(k), 2.2);
+  if (npcs.truck) add("icecream", npcs.truck.x, npcs.truck.z, "🍦", "Ice cream!", SC.iceCream, 3.8);
+  if (S.dreamsOwned.includes("treehouse")) add("treehouse", TREEHOUSE.x + 0.4, TREEHOUSE.z + 2.6, "🌳", "Film in your treehouse", () => film(S.daily.trend), 2.4);
+  return L;
+}
+function fleaMenu() {
+  if (!E.isWeekend(S.day)) { toast("The Flea Market is open on Saturday and Sunday!", { icon: "⛺", say: true, key: "fleaclosed" }); return; }
+  const q = panel({ title: "Flea Market", icon: "⛺", sayKey: "flea", sayText: "Flea market! Buy or sell?" });
+  q.body.append(h("div", { class: "row" }, btn("Buy stuff", () => { q.close(true); openSale("flea"); }, { icon: "🛍️", cls: "go" }), btn("Sell stuff", () => { q.close(true); openShop("flea"); }, { icon: "💰", cls: "go" })));
+}
+
+// ---------------------------------------------------------------- HUD
+const $ = (id) => document.getElementById(id);
+const hud = { wallet: $("h-wallet"), save: $("h-save"), dream: $("h-dream"), fill: $("h-fill"), day: $("h-day"), clock: $("h-clock"), wx: $("h-wx"), bag: $("h-bag"), goal: $("goal"), goalT: $("goal-text"), name: $("h-name"), act: $("action"), actI: $("action-icon"), actL: $("action-label") };
+let lastGoalKey = "";
+G.hud = () => {
+  if (!S) return;
+  hud.name.textContent = S.avatar + " " + S.name;
+  hud.wallet.textContent = "$" + S.wallet;
+  hud.save.textContent = "$" + S.jars.save;
+  const d = S.dream && E.DREAMS[S.dream];
+  hud.dream.textContent = d ? d.icon + " $" + S.jars.save + " / $" + d.cost : "🌟 Pick a dream!";
+  hud.fill.style.width = d ? Math.min(100, S.jars.save / d.cost * 100) + "%" : "0%";
+  hud.fill.parentElement.classList.toggle("ready", !!(d && S.jars.save >= d.cost));
+  hud.day.textContent = "Day " + S.day + " · " + E.weekday(S.day).slice(0, 3);
+  hud.clock.textContent = clockText();
+  hud.wx.textContent = E.WEATHER[S.daily ? S.daily.weather : "sunny"].icon;
+  hud.bag.textContent = S.backpack.length ? S.backpack.length : "";
+  const g = currentGoal();
+  const key = g ? g.text : "";
+  if (key !== lastGoalKey) {
+    lastGoalKey = key;
+    hud.goal.style.display = g ? "" : "none";
+    if (g) { hud.goalT.textContent = g.icon + " " + g.text; hud.goal.dataset.target = g.target || ""; if (g.late) speak(g.text, "late"); }
+  }
+};
+$("goal-show").addEventListener("click", () => { const t = hud.goal.dataset.target; if (t) G.setGuide(t, false); });
+$("goal-walk").addEventListener("click", () => { const t = hud.goal.dataset.target; if (t) G.setGuide(t, true); });
+$("b-map").addEventListener("click", () => { sfx.tap(); if (!blocking()) SC.openMap(); });
+$("b-bag").addEventListener("click", () => { sfx.tap(); if (!blocking()) openBackpack(); });
+$("b-phone").addEventListener("click", () => { sfx.tap(); if (!blocking()) openShineCam(); });
+$("b-jars").addEventListener("click", () => { sfx.tap(); if (!blocking()) SC.openJars(); });
+$("b-pause").addEventListener("click", () => { sfx.tap(); if (!blocking()) SC.pauseMenu(); });
+$("h-dreambox").addEventListener("click", () => { sfx.tap(); if (!blocking()) SC.openJars(); });
+hud.act.addEventListener("click", () => { if (nearest && !blocking()) { sfx.tap(); nearest.act(); } });
+
+on("money", (n) => { if (n > 0) { sfx.coin(); } G.hud(); hud.wallet.parentElement.classList.remove("bump"); void hud.wallet.offsetWidth; hud.wallet.parentElement.classList.add("bump"); });
+on("toast", (t, o) => toast(t, o));
+on("tip", (t, id) => toast(t, { icon: "💡", say: true, key: id && "tip_" + id, ms: 5000, cls: "tip" }));
+on("sticker", (id) => { const st = E.STICKERS[id]; toast("New sticker: " + st.name + "!", { icon: st.icon, cls: "sticker" }); });
+on("progress", () => G.hud());
+
+// ---------------------------------------------------------------- day flow
+let warnedLate = false;
+function onDayStart() {
+  warnedLate = false;
+  setHosts(S.daily);
+  G.refreshWorld();
+  setSky(S.time, S.daily.weather);
+  const W = E.WEATHER[S.daily.weather];
+  toast(`Day ${S.day}: ${E.weekday(S.day)}, ${W.name} ${W.icon}`, { icon: "☀️", say: true, key: "day_" + S.daily.weather, ms: 4000 });
+  if (E.isWeekend(S.day)) setTimeout(() => toast("It's the weekend! The Flea Market is open. ⛺", { icon: "⛺" }), 1500);
+}
+G.endDay = () => {
+  if (G.ending) return;
+  G.ending = true;
+  closeStand(); closeAll(); cancelFieldJob();
+  G.auto = null; G.guide = null;
+  G.pos.x = START.x; G.pos.z = START.z; G.yaw = 0;
+  S.pos = { x: START.x, z: START.z, yaw: 0 };
+  G.camYaw = Math.PI;
+  SC.recap(() => { G.ending = false; onDayStart(); });
+};
+G.quit = () => { closeStand(); cancelFieldJob(); G.playing = false; S.pos = { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; save(); SC.titleScreen(startGame); };
+G.playSecs = 0;
+G.resetTimer = () => { G.playSecs = 0; };
+
+async function startGame() {
+  // the character file is ~1 MB: load it (with the shared clips) before the day starts
+  const load = document.getElementById("loading");
+  if (load) load.style.display = "";
+  try { await loadBody(S.hero || "kid_f"); } catch (e) { console.warn("character:", e.message); }
+  if (load) load.style.display = "none";
+  makePlayer();
+  // the townsfolk bodies (~6 MB) arrive in the background; Grandma and the shopkeepers first. Until each one lands,
+  // the people wearing it are stand-in figures.
+  if (!G.townLoading) {
+    G.townLoading = true;
+    loadTown(upgradeActors, ["elder_f_t", ...Object.values(KEEPER_BODY)]);
+    // the Meshy vehicles (~10 MB) alongside: a ride the kid owns first
+    const mine = S.dreamsOwned.includes("kart") ? ["golfcart"] : S.dreamsOwned.includes("bike") ? ["ebike"] : [];
+    loadStreets(mine, (id) => { meshyRide(id); syncRides(); });
+  }
+  const go = () => {
+    if (!S.started || !S.daily) startDay();
+    G.pos.x = S.pos.x; G.pos.z = S.pos.z; G.yaw = S.pos.yaw || 0;
+    G.camYaw = G.yaw + Math.PI;
+    G.playing = true; G.playSecs = 0;
+    Music.scene("play");
+    document.body.classList.add("playing");
+    onDayStart();
+  };
+  if (!S.dream && S.dreamsOwned.length < Object.keys(E.DREAMS).length) SC.pickDream(false, go); else go();
+}
+
+// ---------------------------------------------------------------- the loop
+let nearest = null, last = performance.now(), saveT = 0, hudT = 0;
+const clock = { warned: false };
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
+  pollInput(dt);
+  if (G.playing && S && S.daily) {
+    const block = blocking() || Mini.active;
+    if (!block) {
+      // back / menu / shortcuts
+      if (Input.take("menu") || Input.take("back")) SC.pauseMenu();
+      if (Input.take("phone")) openShineCam();
+      if (Input.take("map")) SC.openMap();
+      if (Input.take("bag")) openBackpack();
+      movePlayer(dt);
+      // clock
+      if (!G.ending) {
+        S.time += dt * (E.DAY_END - E.DAY_START) / E.DAY_SECONDS;
+        if (S.time >= 18.5 && !warnedLate) { warnedLate = true; toast("It's getting late! Head home soon. 🏠", { icon: "🌙", say: true, key: "late" }); }
+        if (S.time >= E.DAY_END) { S.time = E.DAY_END; toast("Dinner time! Heading home. 🍝", { icon: "🏠", say: true, key: "dinner" }); G.endDay(); }
+      }
+      updateStand(dt);
+      G.playSecs += dt;
+      const lim = settings().limitMin;
+      if (lim && G.playSecs > lim * 60 && !anyPanel()) { closeStand(); S.pos = { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; SC.timeUp(() => { G.playSecs = 0; }); }
+      if (G.boost > 0) G.boost -= dt;
+    } else {
+      if (Input.take("back") && !Mini.active) closeTop();
+      Input.take("menu"); Input.take("phone"); Input.take("map"); Input.take("bag");
+      if (G.stand && !blocking()) updateStand(dt);
+      player.update(dt, 0);
+      if (blocking()) hud.act.style.display = "none";
+    }
+    updateNpcs(dt);
+    updateStreets(dt);
+    updateGuide(dt);
+    updateHomeTrail(dt);
+    updateFieldJobs(dt);
+    setSky(S.time, S.daily.weather);
+    saveT += dt; if (saveT > 15) { saveT = 0; S.pos = { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; save(); }
+    hudT += dt; if (hudT > 0.3) { hudT = 0; G.hud(); }
+  } else if (!G.playing) {
+    // title: slow orbit over the town
+    G.camYaw += dt * 0.05; G.pos.x = 0; G.pos.z = -10;
+    Input.take("back");
+  }
+  updateCamera(dt);
+  updateWorld(dt, camera);
+  followSun(world.sunDir, G.pos.x, G.pos.z, dt);
+  autoQuality(dt);
+  renderer.render(scene, camera);
+}
+
+const _f = new THREE.Vector3();
+function movePlayer(dt) {
+  G.camYaw += Input.look; Input.look = 0;
+  G.camPitch = clamp(G.camPitch + Input.pitch, 0.35, 1.25); Input.pitch = 0;
+  if (Input.zoom) { G.zoom = clamp((G.zoom || 0) + Input.zoom, -5, 6); Input.zoom = 0; }
+  let mx = Input.move.x, my = Input.move.y;
+  // shaking hands: stand still for it
+  if (G.lock > 0) { G.lock -= dt; mx = my = 0; }
+  const manual = Math.hypot(mx, my) > 0.15;
+  let vx = 0, vz = 0, sp = 0;
+  if (manual) {
+    G.auto = null;
+    const fx = -Math.sin(G.camYaw), fz = -Math.cos(G.camYaw), rx = Math.cos(G.camYaw), rz = -Math.sin(G.camYaw);
+    vx = rx * mx + fx * my; vz = rz * mx + fz * my;
+    const m = Math.min(1, Math.hypot(mx, my));
+    sp = speedNow() * m;
+    const l = Math.hypot(vx, vz); vx /= l; vz /= l;
+  } else if (G.auto && G.auto.length) {
+    const t = G.auto[0], dx = t.x - G.pos.x, dz = t.z - G.pos.z, d = Math.hypot(dx, dz);
+    if (d < 0.7) { G.auto.shift(); if (!G.auto.length) G.auto = null; }
+    else { vx = dx / d; vz = dz / d; sp = speedNow(); }
+  }
+  if (sp > 0) {
+    const ox = G.pos.x, oz = G.pos.z;
+    G.pos.x += vx * sp * dt; G.pos.z += vz * sp * dt;
+    collide(G.pos, 0.4);
+    // stuck on auto-walk (something in the way): skip to the next point
+    if (G.auto && Math.hypot(G.pos.x - ox, G.pos.z - oz) < sp * dt * 0.2) { G.stuck = (G.stuck || 0) + dt; if (G.stuck > 0.8) { G.stuck = 0; G.auto.shift(); } } else G.stuck = 0;
+    const want = Math.atan2(vx, vz);
+    let dy = want - G.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+    G.yaw += dy * Math.min(1, dt * 12);
+  }
+  player.root.position.set(G.pos.x, player.root.userData.lift || 0, G.pos.z);
+  player.root.rotation.y = G.yaw;
+  // working the lemonade stand: Run It Up's bartending loop while standing at it (seated on a ride stays seated)
+  if (player.hold) {
+    const riding = rides.kart.visible || rides.bike.visible;
+    const want = riding ? "seated" : G.stand && sp === 0 && player.has && player.has("bartend") ? "bartend" : null;
+    if (want !== player.holding) { player.holding = want; player.hold(want); }
+  }
+  player.update(dt, sp);
+  // nearest thing to use
+  let best = null, bd = 1e9;
+  for (const it of interactables()) { const d = Math.hypot(it.x - G.pos.x, it.z - G.pos.z); if (d < it.r && d < bd) { bd = d; best = it; } }
+  if (G.lock > 0) best = null;
+  nearest = best; G.nearId = best ? best.id : null;
+  if (best) { hud.act.style.display = ""; hud.actI.textContent = best.icon; hud.actL.textContent = best.label; } else hud.act.style.display = "none";
+  if (Input.take("act") && best) { sfx.tap(); best.act(); }
+}
+function updateGuide(dt) {
+  const g = G.guide;
+  if (!g) { arrow.visible = beacon.visible = false; return; }
+  const d = Math.hypot(g.x - G.pos.x, g.z - G.pos.z);
+  // arrived: auto-walk goes all the way to the spot; walking yourself, close enough counts
+  if (d < 1.2 || (!G.auto && d < 2.4)) { G.guide = null; G.auto = null; arrow.visible = beacon.visible = false; sfx.yay(); return; }
+  const aim = G.auto && G.auto.length ? G.auto[0] : g;
+  arrow.visible = true; beacon.visible = true;
+  arrow.position.set(G.pos.x, (player.height || 1.7) + 1.1 + Math.sin(performance.now() / 200) * 0.1, G.pos.z);
+  arrow.lookAt(aim.x, arrow.position.y, aim.z);
+  beacon.position.set(g.x, 7, g.z);
+  beacon.material.opacity = 0.18 + Math.sin(performance.now() / 300) * 0.08;
+}
+const _t = new THREE.Vector3();
+function updateCamera(dt) {
+  const dist = G.camDist + (G.zoom || 0), p = G.camPitch;
+  _t.set(G.pos.x, 1.4, G.pos.z);
+  const cx = _t.x + Math.sin(G.camYaw) * Math.cos(p) * dist, cy = _t.y + Math.sin(p) * dist, cz = _t.z + Math.cos(G.camYaw) * Math.cos(p) * dist;
+  const k = G.playing ? Math.min(1, dt * 8) : 1;
+  camera.position.x = lerp(camera.position.x, cx, k); camera.position.y = lerp(camera.position.y, cy, k); camera.position.z = lerp(camera.position.z, cz, k);
+  if (!G.playing) camera.position.set(Math.sin(G.camYaw) * 70, 45, Math.cos(G.camYaw) * 70 - 10);
+  camera.lookAt(G.playing ? _t : _f.set(0, 0, -10));
+}
+
+// ---------------------------------------------------------------- boot
+initInput(canvas, { overlayOpen: () => anyPanel() && !Mini.active });
+addEventListener("pointerdown", () => unlockAudio(), { once: true });
+addEventListener("keydown", () => unlockAudio(), { once: true });
+addEventListener("pagehide", () => { if (G.playing && S) { S.pos = { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; save(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden && G.playing && S) { S.pos = { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; save(); } });
+setSky(11, "sunny");
+loadAudio().finally(() => { const ld = document.getElementById("loading"); if (ld) ld.remove(); SC.titleScreen(startGame); });
+requestAnimationFrame(frame);
+// for testing in the console
+window.SCD = { G, get S() { return S; }, E, start: startGame, frame };
