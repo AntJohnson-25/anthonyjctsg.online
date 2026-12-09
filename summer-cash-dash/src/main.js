@@ -112,7 +112,9 @@ function homeCart() {
   const h = house("home"), Y = yard(h);
   return { x: Y.gx, z: (Y.gfz + Y.walk) / 2 + Y.s * 0.6, yaw: Y.s > 0 ? 0 : Math.PI };
 }
-function cartOwned() { return S.dreamsOwned.includes("kart"); }
+// 2026-12-09 (user): every kid has a golf cart from day 1; the "kart" dream now makes it a turbo cart (faster)
+function cartOwned() { return true; }
+const turboCart = () => S.dreamsOwned.includes("kart");
 function enterCart() {
   if (!G.cart) return;
   G.driving = true; G.vel = 0;
@@ -131,7 +133,11 @@ function exitCart() {
 function syncRides() {
   if (!player) return;
   if (!cartOwned()) G.driving = false;
-  if (cartOwned() && !G.cart) G.cart = homeCart();
+  if (cartOwned() && !G.cart) {
+    G.cart = homeCart();
+    // tell them once they're out in the town (the title screen may still be up)
+    const hint = setInterval(() => { if (G.playing && !anyPanel()) { clearInterval(hint); if (!G.driving) toast("Your golf cart is parked in the driveway! Walk up and tap 🛺 to drive.", { icon: "🛺" }); } }, 4000);
+  }
   const kart = cartOwned() && !!G.driving, bike = !kart && S.dreamsOwned.includes("bike");
   rides.kart.visible = cartOwned(); rides.bike.visible = bike;
   // parked: the cart lives in the scene (and blocks the way); driving: under the kid
@@ -151,7 +157,7 @@ function syncRides() {
   if (rides.kart.parent === player.root) rides.kart.position.y = -lift;
   rides.bike.position.y = -lift;
 }
-const speedNow = () => (G.driving ? 8.4 : S.dreamsOwned.includes("bike") ? 6.8 : 4.6) * (G.boost > 0 ? 1.35 : 1);
+const speedNow = () => (G.driving ? (turboCart() ? 9.2 : 6.8) : S.dreamsOwned.includes("bike") ? 6.8 : 4.6) * (G.boost > 0 ? 1.35 : 1);
 
 // ---------------------------------------------------------------- guide arrow + beacon
 const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 12).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffbe0b }));
@@ -377,7 +383,7 @@ async function startGame() {
     G.townLoading = true;
     loadTown(upgradeActors, ["elder_f_t", ...Object.values(KEEPER_BODY)]);
     // the Meshy vehicles (~10 MB) alongside: a ride the kid owns first
-    const mine = S.dreamsOwned.includes("kart") ? ["golfcart"] : S.dreamsOwned.includes("bike") ? ["ebike"] : [];
+    const mine = S.dreamsOwned.includes("bike") ? ["golfcart", "ebike"] : ["golfcart"];   // everyone has the cart
     loadStreets(mine, (id) => { meshyRide(id); syncRides(); });
   }
   const go = () => {

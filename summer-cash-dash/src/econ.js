@@ -203,7 +203,8 @@ export const DREAMS = {
   puppy: { name: "A puppy", icon: "🐶", cost: 250, perk: "Your puppy follows you and stars in pet videos" },
   treehouse: { name: "A treehouse", icon: "🌳", cost: 300, perk: "Film videos in your treehouse" },
   // (id stays "kart" so old saves keep it; the ride is the Meshy golf cart)
-  kart: { name: "A golf cart", icon: "⛳", cost: 400, perk: "Cruise around town!" }
+  // 2026-12-09: everyone has a plain golf cart now (main.js); this dream turbo-charges it
+  kart: { name: "Turbo golf cart", icon: "⛳", cost: 400, perk: "Your golf cart zooms way faster!" }
 };
 
 // ---------------------------------------------------------------- ShineCam (made-up video app)
