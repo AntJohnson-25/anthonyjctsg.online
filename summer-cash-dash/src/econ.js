@@ -140,9 +140,12 @@ export const UPGRADES = {
   umbrella: { name: "Shade umbrella", icon: "⛱️", cost: 12, note: "Happier customers on hot days" },
   cooler: { name: "Cooler", icon: "📦", cost: 10, note: "Ice lasts overnight" },
   guide: { name: "Price Guide book", icon: "📖", cost: 5, note: "Shows what yard-sale stuff is worth", shop: "cards" },
-  wagon: { name: "Wagon", icon: "🛒", cost: 20, note: "Carry 8 things instead of 4" },
-  bigwagon: { name: "Big wagon", icon: "🛒", cost: 45, note: "Carry 12 things", needs: "wagon" }
+  // 2026-12-10 (user: "a way to increase the capacity of our backpack"): each one adds room (state.js capacity: 4 to 14)
+  bigbag: { name: "Big backpack", icon: "🎒", cost: 8, note: "+2 things (carry 6)", bag: 2 },
+  wagon: { name: "Wagon", icon: "🛒", cost: 20, note: "+4 things", bag: 4 },
+  bigwagon: { name: "Big wagon", icon: "🛒", cost: 45, note: "+4 more things", needs: "wagon", bag: 4 }
 };
+export const BAG_BASE = 4, BAG_UPS = ["bigbag", "wagon", "bigwagon"];
 export const PITCHER = { lemons: 2, sugar: 1, cups: 8 };   // one pitcher = 8 servings
 export const STAND_SPOTS = {
   home: { name: "Your front yard", base: 5 },
@@ -241,6 +244,79 @@ export const GIVE = [
   { id: "slide", where: "garden", name: "Big slide for the park", icon: "🎢", cost: 30, thanks: "There's a giant slide in the park now!" }
 ];
 
+// ---------------------------------------------------------------- the bank: CDs (2026-12-10, any age)
+// A CD (certificate of deposit) locks money from the Save jar for some nights and pays a bigger bonus at the end than
+// the piggy bank would (piggy: 5% a night, so ~16% over 3 nights, ~28% over 5, ~41% over 7). Taking it out early
+// gets the money back with no bonus. Shown with plain words for the little ones.
+export const BANK = { name: "Sunny Hollow Bank", icon: "🏦", min: 10 };
+export const CD_TERMS = [
+  { nights: 3, bonus: 0.2, icon: "🥉" },
+  { nights: 5, bonus: 0.35, icon: "🥈" },
+  { nights: 7, bonus: 0.55, icon: "🥇" }
+];
+export const cdPayout = (amt, term) => Math.round(amt * (1 + term.bonus));
+
+// ---------------------------------------------------------------- investing (2026-12-10, teens, a grown-up manages it)
+// "Sprout Invest": a pretend app for a custodial brokerage account. One index fund (a tiny piece of 500 companies) and
+// three single companies (the ShineCam sponsors). Prices move every night: the index a little (it tends to grow),
+// the single companies a lot. mu/sd = the average and the spread of one night's change.
+export const BROKER = { name: "Sprout Invest", icon: "🌱" };
+export const FUNDS = {
+  SHIX: { name: "Sunny Hollow 500 Index", short: "Index fund", icon: "🧺", kind: "index", mu: 0.004, sd: 0.012, start: 20, note: "A tiny piece of 500 companies at once" },
+  FIZZ: { name: "Fizzy Pop", short: "Fizzy Pop", icon: "🥤", kind: "stock", mu: 0.003, sd: 0.045, start: 12, note: "One soda company" },
+  ZOOM: { name: "Zoomies Sneakers", short: "Zoomies", icon: "👟", kind: "stock", mu: 0.003, sd: 0.05, start: 30, note: "One sneaker company" },
+  KITE: { name: "SkyHigh Kites", short: "SkyHigh", icon: "🎈", kind: "stock", mu: 0.002, sd: 0.06, start: 8, note: "One kite company" }
+};
+export const FUND_IDS = Object.keys(FUNDS);
+// Little news stories for a big move (who, what): shown in the app the next morning.
+export const NEWS = {
+  up: { FIZZ: "Fizzy Pop's new watermelon flavor is a hit!", ZOOM: "Everyone wants the new Zoomies light-up sneakers!", KITE: "A windy week: kites are flying off the shelves!", SHIX: "Lots of companies had a good day." },
+  down: { FIZZ: "A Fizzy Pop factory had a broken machine.", ZOOM: "A Zoomies shoe got bad reviews.", KITE: "No wind all week: nobody is buying kites.", SHIX: "The whole market had a grumpy day. It happens!" }
+};
+// one normal random number (Box-Muller)
+const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+// One night for one fund. dip = today the whole market dipped (about 1 night in 10).
+export function marketMove(id, dip) {
+  const F = FUNDS[id];
+  let r = F.mu + F.sd * gauss();
+  if (dip) r -= F.kind === "index" ? 0.035 : 0.05;
+  return Math.max(-0.25, Math.min(0.3, r));
+}
+
+// ---------------------------------------------------------------- selling online (2026-12-10, a grown-up posts it)
+// "Bidaroo": a pretend auction website. Online reaches more buyers than town shops (collectors pay more), but the site
+// keeps a fee and you pay to ship it. A grown-up posts the listing; it sells (or not) overnight.
+export const ONLINE = { name: "Bidaroo", icon: "💻", fee: 0.1, ship: 2, max: 3 };
+// The highest bid that comes in overnight for one listing (null = nobody bid that much).
+// shop = today's best shop price (what the safe/fair/risky buttons are priced from): online collectors pay about that
+// to half again more, so "fair" (90% of it) almost always sells and "risky" (126%) about half the time
+export function onlineBid(it, start, shop = 0) {
+  const base = Math.max(shop, it.worth * (COND[it.cond] ? COND[it.cond].factor : 1));
+  const top = base * rand(0.95, 1.5) * (itemDef(it.id).rare ? 1.2 : 1);
+  if (start > top) return null;
+  return Math.max(start, Math.round(start + (top - start) * rand(0.45, 0.95)));
+}
+
+// ---------------------------------------------------------------- friends + joint ventures (2026-12-10)
+// Three of these are in town each day (never the body the player is wearing). Team up on a business for the day:
+// both chip in, and what the business makes is split the way you agreed (more chipped in = a bigger share).
+export const FRIENDS = [
+  { id: "maya", name: "Maya", body: "kid_f_t", icon: "👧", likes: "lemonade" },
+  { id: "leo", name: "Leo", body: "kid_m_t", icon: "👦", likes: "cars" },
+  { id: "jada", name: "Jada", body: "teen_f_t", icon: "👩", likes: "videos" },
+  { id: "marcus", name: "Marcus", body: "teen_m_t", icon: "🧑", likes: "yard sales" }
+];
+export const HANGOUTS = [
+  { x: -1, z: -34, where: "the park" }, { x: 39, z: -25.5, where: "the pool" },   // clear of the park + pool lemonade spots' markers { x: 49.5, z: 31.5, where: "the skate ramp" },
+  { x: -3, z: 9.5, where: "the fountain" }, { x: -26.5, z: 31.5, where: "the garden" }
+];
+export const VENTURES = {
+  lemon: { name: "Lemonade Partners", icon: "🍋", chip: 3, does: "Run a lemonade stand together. Your share of the money buys lemons, sugar and cups (16 cups), and your friend brings their friends: half again as many customers today!", split: "what the stand makes today" },
+  wash: { name: "Odd Job Crew", icon: "🧽", chip: 2, does: "Do odd jobs as a team. Two kids get it done better, so every neighbor pays a $3 bonus today!", split: "what the jobs pay today" },
+  sale: { name: "Yard Sale Team", icon: "🏷️", chip: 2, does: "Hold your yard sale together. Your friend's family comes to shop, so your yard sale pays as much as the best shop in town today!", split: "the profit from your yard sale today" },
+  collab: { name: "ShineCam Collab", icon: "📱", chip: 0, does: "Film together! Today's videos reach your friend's fans too: twice the views. Nothing to split: you share the spotlight.", split: null }
+};
+
 // ---------------------------------------------------------------- stickers
 export const STICKERS = {
   firstjob: { icon: "🧽", name: "Hard worker" },
@@ -258,5 +334,13 @@ export const STICKERS = {
   dream: { icon: "🌟", name: "Got a dream" },
   icecream: { icon: "🍦", name: "Ice cream break" },
   summer: { icon: "🏖️", name: "Finished summer break" },
-  weekend: { icon: "⛺", name: "Flea market day" }
+  weekend: { icon: "⛺", name: "Flea market day" },
+  // 2026-12-10
+  partner: { icon: "🤝", name: "Business partners" },
+  cd: { icon: "🏦", name: "Opened a bank CD" },
+  cdpaid: { icon: "💎", name: "A CD paid off" },
+  online: { icon: "💻", name: "Sold something online" },
+  invest: { icon: "🌱", name: "First investment" },
+  dca: { icon: "📅", name: "Auto-invest is on" },
+  treeclimb: { icon: "🌳", name: "Climbed to the treehouse" }
 };

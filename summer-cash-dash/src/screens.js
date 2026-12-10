@@ -11,6 +11,10 @@ import { openStandSpot } from "./hustles/lemonade.js";
 import { film } from "./hustles/influencer.js";
 import { G } from "./ctx.js";
 import { HEROES } from "./bodies.js";
+import { openSelect } from "./select.js";
+import { friendsHere } from "./friends.js";
+import { openBank, openInvest, openOnline, overnight as moneyNight } from "./money.js";
+import { isTeen } from "./state.js";
 
 const AVATARS = ["🦁", "🐼", "🦄", "🐸", "🐯", "🐙", "🦋", "🐬"];
 
@@ -26,7 +30,8 @@ export function titleScreen(onPlay) {
     profiles().forEach((pr, i) => {
       if (pr) row.append(h("div", { class: "prof" },
         h("button", { class: "tap profbtn", onclick: () => { unlockAudio(); sfx.tap(); use(i); p.close(true); onPlay(); } },
-          h("div", { class: "av" }, pr.avatar), h("div", { class: "pn" }, pr.name), h("small", null, "Day " + pr.day + (pr.dream ? " · " + E.DREAMS[pr.dream].icon : ""))),
+          h("div", { class: "av" }, pr.hero ? h("span", { class: "avface" }, h("img", { class: "avhero", src: "assets/heroes/" + pr.hero + ".png", alt: "" })) : null, h("span", { class: "avan" }, pr.avatar)),
+          h("div", { class: "pn" }, pr.name), h("small", null, "Day " + pr.day + (pr.dream ? " · " + E.DREAMS[pr.dream].icon : ""))),
         h("button", { class: "del", title: "Delete", onclick: () => confirmDelete(i, draw) }, "🗑️")));
       else row.append(h("div", { class: "prof" }, h("button", { class: "tap profbtn new", onclick: () => { unlockAudio(); newKid(i, () => { p.close(true); onPlay(); }); } }, h("div", { class: "av" }, "➕"), h("div", { class: "pn" }, "New player"))));
     });
@@ -42,29 +47,35 @@ function confirmDelete(i, redraw) {
   p.body.append(h("p", null, "This erases their whole summer. Ask a grown-up first!"),
     h("div", { class: "row" }, btn("Keep it", () => p.close(), { icon: "✋", cls: "go" }), btn("Delete", () => { deleteProfile(i); p.close(); redraw(); }, { icon: "🗑️" })));
 }
+// 2026-12-10 (user): ages 4 to 13. "little" (4-6) gets helper mode; "teen" (13) gets the investing app.
+export const AGES = [["little", "4 to 6", "🐣"], ["mid", "7 to 9", "🐥"], ["big", "10 to 12", "🦅"], ["teen", "13", "🚀"]];
 function newKid(i, done) {
-  let name = "", age = null, avatar = AVATARS[i * 2 % AVATARS.length], hero = HEROES[i % HEROES.length].id;
-  const p = panel({ title: "New player", icon: "✨", wide: true, sayKey: "newkid", sayText: "Pick who you want to be! What's your name? How old are you?" });
+  let name = "", age = null, avatar = AVATARS[i * 2 % AVATARS.length], hero = null, p = null;
+  // step 1: the 3D line-up (select.js); the title screen's panels hide behind it
+  const ov = document.getElementById("overlays");
+  const pickHero = () => { ov.style.visibility = "hidden"; openSelect(hero, (id) => { ov.style.visibility = ""; hero = id; details(); }); };
+  // step 2: name, animal, age. The picked kid shows as a picture (standing, no name under it).
+  const details = () => {
+    if (!p || p.closed) p = panel({ title: "New player", icon: "✨", wide: true, sayKey: "newkid2", sayText: "What's your name? How old are you?" });
+    draw();
+  };
   const draw = () => {
     const b = p.clear();
     const inp = h("input", { class: "name", maxlength: 12, placeholder: "Your name", value: name });
     inp.addEventListener("input", () => { name = inp.value; });
-    b.append(h("label", null, "Who are you?"), h("div", { class: "row heroes" }, HEROES.map((x) =>
-      h("button", { class: "tap heropick" + (x.id === hero ? " sel" : ""), onclick: () => { sfx.tap(); hero = x.id; name = inp.value; draw(); } },
-        h("img", { src: "assets/heroes/" + x.id + ".png", alt: x.name }), h("small", null, x.name)))));
-    b.append(h("label", null, "Name"), inp);
+    b.append(h("div", { class: "row picked" },
+      h("button", { class: "tap heropick sel", title: "Pick someone else", onclick: () => { sfx.tap(); name = inp.value; pickHero(); } }, h("img", { src: "assets/heroes/" + hero + ".png", alt: "" })),
+      h("div", null, h("label", null, "Name"), inp, h("button", { class: "linkbtn", onclick: () => { sfx.tap(); name = inp.value; pickHero(); } }, "🔄 Pick someone else"))));
     b.append(h("label", null, "Pick your animal"), h("div", { class: "row wrap" }, AVATARS.map((a) => h("button", { class: "tap avpick" + (a === avatar ? " sel" : ""), onclick: () => { avatar = a; name = inp.value; draw(); } }, a))));
-    b.append(h("label", null, "How old are you?"), h("div", { class: "row" },
-      btn("3 to 5", () => { age = "little"; name = inp.value; draw(); }, { icon: "🐣", cls: age === "little" ? "sel" : "" }),
-      btn("6 to 7", () => { age = "mid"; name = inp.value; draw(); }, { icon: "🐥", cls: age === "mid" ? "sel" : "" }),
-      btn("8 and up", () => { age = "big"; name = inp.value; draw(); }, { icon: "🦅", cls: age === "big" ? "sel" : "" })));
+    b.append(h("label", null, "How old are you?"), h("div", { class: "row wrap" },
+      AGES.map(([k, label, icon]) => btn(label, () => { age = k; name = inp.value; draw(); }, { icon, cls: age === k ? "sel" : "" }))));
     b.append(btn("Let's go!", () => {
       name = (inp.value || "").trim() || "Player " + (i + 1);
       if (!age) { toast("Pick how old you are!", { icon: "🎂", say: true, key: "needage" }); return; }
       newProfile(i, name, age, avatar, hero); use(i); p.close(true); pickDream(true, done);
     }, { icon: "🚀", cls: "go" }));
   };
-  draw();
+  pickHero();
 }
 
 // ---------------------------------------------------------------- dreams
@@ -114,6 +125,10 @@ export function openHome() {
   tile("📺", "TV news", "Weather + what's hot", () => { p.close(true); tvNews(); });
   tile("🔨", "Workbench", "Clean + fix things", () => { p.close(true); openWorkbench(); });
   tile("🏷️", "My yard sale", "Sell from your yard", () => { p.close(true); openShop("home"); });
+  // 2026-12-10: selling online (a grown-up posts it), the bank's CDs, and (teens) the investing app
+  tile("💻", "Sell online", "Bidaroo, with a grown-up", () => { p.close(true); openOnline(); });
+  tile("🏦", "The bank", "CDs grow your savings", () => { p.close(true); openBank(); });
+  if (isTeen()) tile("🌱", "Sprout Invest", "Investing, with a grown-up", () => { p.close(true); openInvest(); });
   if (S.backpack.length && S.videosToday.length < E.VIDEOS_PER_DAY) tile("📦", "Film an unboxing", "ShineCam video", () => { p.close(true); film("unbox"); });
   tile("🛏️", "Go to bed", late ? "End the day" : "It's still early!", () => { p.close(true); confirmBed(); }, late ? "hot" : "");
   p.body.append(grid);
@@ -134,6 +149,23 @@ export function tvNews() {
     h("div", null, "🔥 ", E.SHOPS[hot.shop].name, " really wants ", h("b", null, E.CATS[hot.cat].icon + " " + E.CATS[hot.cat].name)),
     h("div", null, "📱 ShineCam trend: ", h("b", null, E.TOPICS[S.daily.trend].icon + " " + E.TOPICS[S.daily.trend].name)),
     E.isWeekend(S.day) ? h("div", null, "⛺ The Flea Market is open today!") : h("div", null, "⛺ Flea Market opens on the weekend.")));
+}
+
+// The treehouse bookshelf: one short money idea a day (matched to the kid's age)
+const BOOK = [
+  ["🐷", "Pay yourself first", "When you earn money, put some in your Save jar before you spend any. Future you says thanks!"],
+  ["🌱", "Money can grow", "Savings in the piggy bank or a bank CD earn interest: money that grows while you sleep."],
+  ["🧺", "Don't put all your eggs in one basket", "An index fund owns a little of lots of companies. If one has a bad day, the others help."],
+  ["📅", "Little and often", "Putting in the same small amount every day adds up, and you don't have to guess the best day."],
+  ["🤝", "Partners share", "Business partners agree on the split BEFORE they start. Then everyone's happy at the end."],
+  ["💻", "Watch the fees", "Selling online reaches more buyers, but fees and shipping come out of what you get."],
+  ["🏷️", "Buy low, sell high", "Buy something cheap, fix it up, sell it where it's worth the most. That's profit!"],
+  ["💝", "Giving feels good", "Sharing some of what you earn helps your whole town, and neighbors remember."]
+];
+export function moneyBook() {
+  const [icon, title, text] = BOOK[(S.day + S.totals.videos) % BOOK.length];
+  const p = panel({ title, icon, sayKey: "book", sayText: title + ". " + text });
+  p.body.append(h("div", { class: "bigicon" }, icon), h("p", { class: "center big" }, text), btn("Cool!", () => p.close(), { icon: "👍", cls: "go" }));
 }
 
 // ---------------------------------------------------------------- jars
@@ -158,6 +190,9 @@ export function openJars() {
       btn("$1 to Give", () => move("give", 1), { icon: "💝", cls: "sm", disabled: S.wallet < 1 }),
       btn("$5 to Give", () => move("give", 5), { icon: "💝", cls: "sm", disabled: S.wallet < 5 })));
     b.append(h("p", { class: "fine" }, "🐷 Money in the piggy bank grows a little every night!"));
+    b.append(h("div", { class: "row wrap" },
+      btn("The bank: CDs", () => { p.close(true); openBank(); }, { icon: "🏦", cls: "sm", sub: S.cds.length ? S.cds.length + " open" : "" }),
+      isTeen() ? btn("Sprout Invest", () => { p.close(true); openInvest(); }, { icon: "🌱", cls: "sm" }) : null));
   };
   const move = (to, n) => { if (S.wallet < n) return; S.wallet -= n; S.jars[to] += n; if (to === "save") S.totals.saved += n; sfx.coin(); save(); G.hud(); draw(); };
   draw();
@@ -168,8 +203,9 @@ function jar(icon, name, n, sub) { return h("div", { class: "jar" }, h("div", { 
 export function recap(done) {
   const r = endDay();
   const p = panel({ title: "Day " + r.day + " is done!", icon: "🌙", noClose: true, wide: true, sayKey: "recap", sayText: `Day ${r.day} is done! You earned $${r.totalEarned} today.` });
-  const LBL = { jobs: ["🧽", "Odd jobs"], lemonade: ["🍋", "Lemonade"], flips: ["🏷️", "Flips"], sponsor: ["🤝", "Sponsors"], gift: ["💝", "Gifts"], shine: ["📱", "ShineCam"] };
-  const SL = { supplies: ["🍋", "Supplies"], upgrades: ["⭐", "Upgrades"], flips: ["🏷️", "Yard-sale buys"], fixing: ["🔧", "Fixing"], treats: ["🍦", "Treats"] };
+  const LBL = { jobs: ["🧽", "Odd jobs"], lemonade: ["🍋", "Lemonade"], flips: ["🏷️", "Flips"], sponsor: ["🤝", "Sponsors"], gift: ["💝", "Gifts"], shine: ["📱", "ShineCam"], invest: ["🌱", "Sold investments"] };
+  const SL = { supplies: ["🍋", "Supplies"], upgrades: ["⭐", "Upgrades"], flips: ["🏷️", "Yard-sale buys"], fixing: ["🔧", "Fixing"], treats: ["🍦", "Treats"],
+    chipin: ["🤝", "Chipped in (business)"], invest: ["🌱", "Invested"], partner: ["🤝", (r.partner ? r.partner.name + "'s" : "Partner's") + " share"] };
   const b = p.body;
   const rows = h("div", { class: "recap" });
   for (const k in r.earned) if (r.earned[k]) rows.append(h("div", { class: "rr" }, h("span", null, LBL[k] ? LBL[k][0] + " " + LBL[k][1] : k), h("span", { class: "plus" }, "+$" + r.earned[k])));
@@ -179,6 +215,14 @@ export function recap(done) {
   b.append(h("div", { class: "rtotal" }, r.profit >= 0 ? "Today you made " : "Today you spent ", coin(Math.abs(r.profit), true), r.profit > 0 ? " 🎉" : ""));
   if (r.views) b.append(h("div", { class: "shine" }, `📱 Your videos got ${r.views} views! +${r.followersGained} followers (now ${r.followers})`));
   for (const sp of r.newSponsors) b.append(h("div", { class: "shine big" }, `🤝 ${sp.icon} ${sp.name} wants to sponsor you! +$${sp.bonus}, then $${sp.daily} every day`));
+  // a joint venture with a friend: what the business made and how it was split
+  if (r.partner) {
+    const P = r.partner;
+    b.append(h("div", { class: "venture on" }, h("div", { class: "vi" }, P.icon),
+      P.kind === "shine" ? h("div", null, h("b", null, P.ventureName + " with " + P.name), h("p", null, "Your videos reached " + P.name + "'s fans too!"))
+        : h("div", null, h("b", null, P.ventureName + " with " + P.name), h("p", null, "The business made ", coin(P.made, true), ". You keep ", h("b", null, P.mine + "%"), " and ", P.name, " gets ", coin(P.share, true), "."))));
+    if (P.kind !== "shine") tip("split", "Partners split the money the way they agreed. A fair deal means your friend will want to team up again!");
+  }
   b.append(btn("Next", () => { p.close(true); splitScreen(r, done); }, { icon: "➡️", cls: "go" }));
   if (r.profit > 0) sfx.yay();
 }
@@ -206,10 +250,14 @@ function splitScreen(r, done) {
 }
 function overnight(done) {
   const n = interest();
-  const p = panel({ title: "Good night! 😴", icon: "🌙", noClose: true, sayKey: n ? "piggy" : "night", sayText: n ? `While you slept, your piggy bank grew by $${n}!` : "Good night!" });
+  const night = moneyNight();   // CDs, online bids, the market (money.js)
+  const p = panel({ title: "Good night! 😴", icon: "🌙", noClose: true, wide: night.length > 1, sayKey: n ? "piggy" : "night", sayText: n ? `While you slept, your piggy bank grew by $${n}!` : "Good night!" });
   const b = p.body;
   if (n) { b.append(h("div", { class: "big center" }, "🐷 Your piggy bank grew ", coin(n, true), "!")); tip("interest", "When you leave money saved, it can grow. That's called interest!"); }
   else if (S.jars.save > 0) b.append(h("p", { class: "center" }, "Save $10 or more and your piggy bank will start to grow every night! 🐷"));
+  if (night.length) b.append(h("div", { class: "nightlist" }, night.map((l) => h("div", { class: "nl" + (l.big ? " big" : "") }, h("span", null, l.icon), h("span", null, l.text)))));
+  if (night.some((l) => l.big)) { confetti(40); sfx.yay(); }
+  G.hud();
   const F = E.WEATHER[S.forecast];
   b.append(h("p", { class: "center" }, "Tomorrow: " + F.icon + " " + F.name + (S.forecast === "hot" ? " (lemonade day!)" : S.forecast === "rainy" ? " (hot cocoa day!)" : "")));
   const d = S.dream && E.DREAMS[S.dream];
@@ -264,7 +312,8 @@ const MAP_PLACES = () => [
   ["home", "🏠", "Home"], ["grandma", "👵", "Grandma Lou"], ["market", "🛒", "Corner Market"], ["toyswap", "🧸", "Toy Swap"], ["cards", "🃏", "Cards & Games"],
   ["antique", "🕰️", "Miss Ruby's Antiques"], ["sports", "⚽", "Sports Swap"], ["flea", "⛺", "Flea Market"], ["fountain", "⛲", "Fountain"],
   ["skate", "🛹", "Skate ramp"], ["shelter", "🐾", "Animal Shelter"], ["garden", "🌻", "Community Garden"],
-  ["stand_park", "🍋", "Park"], ["stand_pool", "🏊", "Pool"], ["stand_field", "⚾", "Ball field"], ["sale", "🏷️", "Nearest yard sale"], ["job", "❗", "Nearest job"]
+  ["stand_park", "🍋", "Park"], ["stand_pool", "🏊", "Pool"], ["stand_field", "⚾", "Ball field"], ["sale", "🏷️", "Nearest yard sale"], ["job", "❗", "Nearest job"],
+  ...friendsHere.map((o) => ["friend_" + o.f.id, o.f.icon, o.f.name + " (friend)"])
 ];
 export function openMap() {
   const p = panel({ title: "Map", icon: "🗺️", wide: true, cls: "mappanel", sayKey: "map", sayText: "Map. Tap a place and follow the arrow!" });
@@ -346,6 +395,11 @@ export function grownups() {
     const tog = (label, key) => btn(label + ": " + (st[key] ? "on" : "off"), () => { st[key] = !st[key]; store(); draw(); }, { cls: "sm" + (st[key] ? " sel" : "") });
     b.append(h("h3", null, "Play time"), h("div", { class: "row wrap" }, [0, 15, 20, 30, 45, 60].map((m) => btn(m ? m + " min" : "No limit", () => { st.limitMin = m; store(); G.resetTimer(); draw(); }, { cls: "sm" + (st.limitMin === m ? " sel" : "") }))));
     b.append(h("h3", null, "Help"), h("div", { class: "row wrap" }, tog("Grandma Lou talks", "readAloud"), tog("Money tips", "tips"), tog("Music", "musicOn")));
+    // 2026-12-10: investing trades + online listings ask a grown-up first (on unless switched off here)
+    const ask = st.askGrownup !== false;
+    b.append(h("h3", null, "Investing + selling online"), h("div", { class: "row wrap" },
+      btn("Ask a grown-up first: " + (ask ? "on" : "off"), () => { st.askGrownup = !ask; store(); draw(); }, { cls: "sm" + (ask ? " sel" : "") })),
+      h("p", { class: "fine" }, "Sprout Invest (teens, 13) and Bidaroo are pretend. With this on, every trade and listing shows a \"Grown-up says OK\" button."));
     const gfx = st.gfx || "auto";
     b.append(h("h3", null, "Graphics"), h("div", { class: "row wrap" }, [["auto", "Auto"], ["fancy", "Fancy (shadows)"], ["fast", "Fast (older tablets)"]].map(([k, label]) =>
       btn(label, () => { if (gfx === k) return; st.gfx = k; store(); if (S) save(); location.reload(); }, { cls: "sm" + (gfx === k ? " sel" : "") }))),
@@ -353,8 +407,9 @@ export function grownups() {
     b.append(h("h3", null, "Usual jar split (spend / save / give)"), h("div", { class: "row wrap" }, [[70, 20, 10], [60, 30, 10], [50, 40, 10], [50, 30, 20], [80, 10, 10]].map((s) => btn(s.join(" / "), () => { st.split = s; store(); draw(); }, { cls: "sm" + (st.split.join() === s.join() ? " sel" : "") }))));
     if (S) b.append(h("h3", null, "This player: " + S.name), h("div", { class: "row wrap" },
       btn("Helper mode: " + (S.helper ? "on" : "off"), () => { S.helper = !S.helper; save(); draw(); }, { cls: "sm" + (S.helper ? " sel" : "") })),
+      h("div", { class: "row wrap" }, AGES.map(([k, label]) => btn("Age " + label, () => { S.age = k; save(); draw(); }, { cls: "sm" + (S.age === k ? " sel" : "") }))),
       h("p", { class: "fine" }, "Helper mode (for little ones): green ⬆️ arrows on good deals, no lemonade recipe, fewer choices."));
-    b.append(h("h3", null, "About"), h("p", { class: "fine" }, "No ads, no accounts, no chat, nothing sent anywhere. Saves stay on this device. ShineCam and every brand in the game are pretend; real social media needs a grown-up's OK. Summer Cash Dash teaches earning, profit (buy low, sell high), saving with interest and giving."));
+    b.append(h("h3", null, "About"), h("p", { class: "fine" }, "For kids 4 to 13. No ads, no accounts, no chat, nothing sent anywhere. Saves stay on this device. ShineCam, Bidaroo, Sprout Invest and every brand in the game are pretend; real social media, selling and investing need a grown-up. Summer Cash Dash teaches earning, profit (buy low, sell high), saving with interest, bank CDs, business partners, giving, and (for teens) index investing and dollar-cost averaging."));
     b.append(btn("Done", () => p.close(), { icon: "✅", cls: "go" }));
   };
   draw();

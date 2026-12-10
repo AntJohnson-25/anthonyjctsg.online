@@ -157,9 +157,9 @@ function attachBody(a, def, M) {
     }
   };
   a.cheer = () => { if (!b.shot) b.play("victory", 1.6); };
-  a.hold = (k) => b.hold(k);
+  a.hold = (k, rate) => b.hold(k, rate);
   a.carry = (style) => b.carry(style);
-  a.play = (k, rate, to) => b.play(k, rate, to);
+  a.play = (k, rate, to, o) => b.play(k, rate, to, o);
   a.has = (k) => !!M.clips[k];
   // a bone by its Mixamo name (no prefix), e.g. "LeftHand"; null if this body hasn't got it
   a.bone = (n) => { const i = M.BN[n]; return i === undefined ? null : b.bones[i]; };

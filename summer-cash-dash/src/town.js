@@ -72,5 +72,7 @@ export const SPOTS = {
   stand_field: { name: "Lemonade spot: ball field", icon: "🍋", x: 36, z: 28, stand: "field", dir: -1 }
 };
 export const PARK = { x: 0, z: -40 }, POOL = { x: 40, z: -42 }, FIELD = { x: 44, z: 44 }, SQUARE = { x: 0, z: 0 };
-export const TREEHOUSE = { x: -53, z: -40 };
+// 2026-12-10: the cabin's middle (treehouse.js; the trunk stands off its west wall, the ladder off the east porch). A bit
+// south of the old spot so the posts stay clear of h1's back lawn (the mow job).
+export const TREEHOUSE = { x: -50.5, z: -41.2 };
 export const START = { x: -48, z: -55 };    // on the sidewalk outside home

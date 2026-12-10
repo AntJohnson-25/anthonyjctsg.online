@@ -14,6 +14,7 @@ export const emit = (ev, a, b) => { for (const fn of subs[ev] || []) { try { fn(
 
 export function newProfile(i, name, age, avatar, hero) {
   const p = {
+    // age: "little" 4-6, "mid" 7-9, "big" 10-12, "teen" 13 (2026-12-10: the game is for 4 to 13)
     v: 1, name, age, avatar, hero: hero || "kid_f", helper: age === "little",
     day: 1, time: E.DAY_START, started: false,
     wallet: E.START_WALLET, jars: { save: 0, give: 0 },
@@ -25,14 +26,32 @@ export function newProfile(i, name, age, avatar, hero) {
     pos: { x: START.x, z: START.z, yaw: 0 },          // facing home (+z); the camera sits behind, over the road
     tutorial: 0, summerDone: false, seenTips: {}
   };
+  ensure(p);
   setProfile(i, p);
   return p;
 }
-export function use(i) { slot = i; S = profiles()[i]; return S; }
+// 2026-12-10 additions (older saves get them on load): bank CDs, the teen investing account, online listings, friends.
+function ensure(p) {
+  if (!p) return p;
+  p.cds = p.cds || [];                 // [{ amt, nights, left, bonus, day }]
+  p.invest = p.invest || null;         // Sprout Invest (teens): opened by a grown-up, see money.js
+  p.listings = p.listings || [];       // Bidaroo: [{ item, start, day }]
+  p.friends = p.friends || {};         // friend id -> how many ventures together
+  p.lastNight = p.lastNight || null;   // what happened overnight (for the morning screen)
+  return p;
+}
+export function use(i) { slot = i; S = ensure(profiles()[i]); return S; }
 export function save() { if (S && slot >= 0) { profiles()[slot] = S; store(); } }
 
-export const capacity = () => (S.upgrades.bigwagon ? 12 : S.upgrades.wagon ? 8 : 4);
+// 4 things, +2 for the big backpack, +4 for a wagon, +4 more for the big wagon (econ.js UPGRADES .bag)
+export const capacity = () => E.BAG_BASE + E.BAG_UPS.reduce((n, id) => n + (S.upgrades[id] ? E.UPGRADES[id].bag : 0), 0);
 export const kindness = () => Object.keys(S.gives).length;
+// 2026-12-10 (user: "when a teen is selected, introduce a brokerage account"): the teen age (13) or a teen character
+export const isTeen = (p = S) => !!p && (p.age === "teen" || /^teen_/.test(p.hero || ""));
+// today's joint venture with a friend (friends.js), or null
+export const venture = () => (S && S.today && S.today.venture) || null;
+// money the venture's business made (split at bedtime)
+export function ventureMade(kind, n) { const v = venture(); if (v && v.kind === kind && n > 0) v.made += n; }
 
 // ---------------------------------------------------------------- money
 // kind: jobs | lemonade | flips | shine | sponsor | gift
@@ -99,7 +118,8 @@ export function endDay() {
   const r = { day: S.day, earned: { ...S.today.earned }, spent: { ...S.today.spent } };
   // ShineCam overnight
   let views = 0, gained = 0;
-  for (const v of S.videosToday) { const vv = E.videoViews(v, S.followers, S.daily.trend); views += vv; }
+  const collab = venture() && venture().kind === "shine";   // a ShineCam collab: the friend's fans watch too
+  for (const v of S.videosToday) { const vv = E.videoViews(v, S.followers, S.daily.trend) * (collab ? 2 : 1); views += vv; }
   if (views) { gained = E.followersFromViews(views); S.followers += gained; }
   r.views = views; r.followersGained = gained; r.followers = S.followers;
   // sponsors: newly reached + daily pay
@@ -112,7 +132,18 @@ export function endDay() {
   if (sponsorPay) earn(sponsorPay, "sponsor");
   if (r.newSponsors.length) sticker("sponsor");
   r.sponsorPay = sponsorPay;
+  // a joint venture: the friend gets their share of what the business made today
+  const v = venture();
+  if (v) {
+    const F = E.FRIENDS.find((f) => f.id === v.friend);
+    const share = v.kind === "shine" ? 0 : Math.min(S.wallet, Math.round(v.made * (100 - v.mine) / 100));
+    if (share > 0) { S.wallet -= share; S.today.spent.partner = (S.today.spent.partner || 0) + share; }
+    S.friends[v.friend] = (S.friends[v.friend] || 0) + 1;
+    r.partner = { name: F ? F.name : "Your friend", icon: F ? F.icon : "🤝", made: v.made, share, mine: v.mine, ventureName: E.VENTURES[v.id].name, kind: v.kind };
+    if (v.made > 0 || v.kind === "shine") sticker("partner");
+  }
   r.earned = { ...S.today.earned };
+  r.spent = { ...S.today.spent };   // again: the partner's share was just added
   r.totalEarned = Object.values(S.today.earned).reduce((a, b) => a + b, 0);
   r.totalSpent = Object.values(S.today.spent).reduce((a, b) => a + b, 0);
   r.profit = S.wallet - S.today.startWallet;

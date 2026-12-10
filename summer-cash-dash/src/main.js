@@ -28,6 +28,9 @@ import { makeVehicle, vehicleReady, initVehicleEnv } from "./vehicles.js";
 import { initStreets, loadStreets, updateStreets } from "./streets.js";
 import { initHomeTrail, updateHomeTrail } from "./hometrail.js";
 import { initFieldJobs, updateFieldJobs, jobSpots, cancelFieldJob } from "./hustles/fieldjobs.js";
+import { TH, startClimb, startDown, stepTree, clampInside } from "./treehouse.js";
+import { placeFriends, updateFriends, friendSpots, friendSpot } from "./friends.js";
+import { sticker } from "./state.js";
 
 // ---------------------------------------------------------------- renderer + scene
 const canvas = document.getElementById("game");
@@ -140,7 +143,7 @@ function syncRides() {
     // tell them once they're out in the town (the title screen may still be up)
     const hint = setInterval(() => { if (G.playing && !anyPanel()) { clearInterval(hint); if (!G.driving) toast("Your golf cart is parked in the driveway! Walk up and tap 🛺 to drive.", { icon: "🛺" }); } }, 4000);
   }
-  const kart = cartOwned() && !!G.driving, bike = !kart && S.dreamsOwned.includes("bike");
+  const kart = cartOwned() && !!G.driving, bike = !kart && S.dreamsOwned.includes("bike") && !G.tree;   // no bike up a ladder
   rides.kart.visible = cartOwned(); rides.bike.visible = bike;
   // parked: the cart lives in the scene (and blocks the way); driving: under the kid
   if (!world.colliders.includes(CART_COL)) world.colliders.push(CART_COL);
@@ -153,7 +156,7 @@ function syncRides() {
   // the kid sits lower in a kart and higher on a bike; the ride itself stays on the ground
   // a real character sits (the Mixamo "seated" clip) with the hips at seat height; the stand-in just moves
   const hero = !!player.hero;
-  if (player.hold) { player.holding = kart || bike ? "seated" : null; player.hold(player.holding); }
+  if (player.hold && !G.tree) { player.holding = kart || bike ? "seated" : null; player.hold(player.holding); }
   // in the cart: the seated clip's hips sit ~0.3 x height off the ground; lift them onto the 0.75 seat cushion
   // (was -0.05: the kid sank into the seat and flickered through the cart as it moved)
   const lift = hero ? (kart ? Math.max(0, 0.86 - 0.3 * (player.height || 1.8)) : bike ? 0.35 : 0) : kart ? 0.3 : bike ? 0.35 : 0;
@@ -190,7 +193,8 @@ G.resolve = (id) => {
   if (id === "flea" && !E.isWeekend(S.day)) return { ...SPOTS.flea, label: "Flea Market (weekends)" };
   const hs = house(id); if (hs) return { x: hs.fx, z: hs.fz, label: hs.name };
   const sp = SPOTS[id]; if (sp) return { x: sp.x, z: sp.z, label: sp.name };
-  if (id === "treehouse") return { x: TREEHOUSE.x + 0.4, z: TREEHOUSE.z + 2.6, label: "Treehouse" };
+  if (id === "treehouse") return { x: TH.base.x, z: TH.base.z, label: "Treehouse" };
+  if (id.startsWith("friend_")) return friendSpot(id.slice(7));
   return null;
 };
 const dist = (t) => Math.hypot(t.x - G.pos.x, t.z - G.pos.z);
@@ -247,7 +251,7 @@ for (const id of ["market", "toyswap", "cards", "antique", "sports", "flea"]) ma
 marker("fountain", "📸", 0, 5.2, 3, RING.film); marker("skate", "📸", 53, 4.4, 33, RING.film);
 marker("shelter", "🐾", -48, 6.8, 33, RING.give); marker("garden", "🌻", -30, 3.4, 30, RING.give);
 for (const k in SPOTS) if (SPOTS[k].stand) marker(k, "🍋", SPOTS[k].x, 3.2, SPOTS[k].z, RING.stand).scale.set(1.25, 1.25, 1);
-marker("treehouse", "📸", TREEHOUSE.x, 8.2, TREEHOUSE.z, RING.film);
+marker("treehouse", "🌳", TH.base.x, 6.4, TH.base.z, RING.film);
 const CAT_COL = { toys: 0xff8fab, cards: 0x3a86ff, vintage: 0x9d4edd, sports: 0x8ac926, music: 0xfb8500, books: 0xffd60a };
 
 G.refreshWorld = () => {
@@ -267,7 +271,7 @@ G.refreshWorld = () => {
   showFlea(wk); showFleaSellers(wk); M.flea.visible = wk;
   for (const gv of E.GIVE) showGift(gv.id, !!S.gives[gv.id]);
   showDream("treehouse", S.dreamsOwned.includes("treehouse")); showDream("art", S.dreamsOwned.includes("art"));
-  M.treehouse.visible = S.dreamsOwned.includes("treehouse");
+  M.treehouse.visible = S.dreamsOwned.includes("treehouse") && !G.tree;
   setPuppy(S.dreamsOwned.includes("puppy"));
   for (const k in SPOTS) if (SPOTS[k].stand) M[k].visible = !G.stand;
   syncRides();
@@ -278,9 +282,20 @@ G.refreshWorld = () => {
 function interactables() {
   const L = [];
   const add = (id, x, z, icon, label, act, r = 2.6) => L.push({ id, x, z, icon, label, act, r });
+  // up in the treehouse: only the things up there
+  if (G.tree) {
+    if (G.tree.ph !== "in") return L;
+    add("treehouse", TH.tripod.x - 0.5, TH.tripod.z + 0.45, "🎬", "Film in your treehouse", () => film(S.daily.trend), 0.9);
+    add("thjars", TH.x + 1.2, TH.cab.z1 - 0.55, "🐷", "Check my money", SC.openJars, 0.85);
+    add("thbook", TH.shelf.x + 0.55, TH.shelf.z + 0.43, "📚", "Read a money book", SC.moneyBook, 0.8);
+    add("thscope", TH.scope.x, TH.scope.z - 0.6, "🔭", "Look through the telescope", treeScope, 0.75);
+    add("thdown", TH.top.x, TH.top.z, "⬇️", "Climb down", () => startDown(G, player), 0.9);
+    return L;
+  }
   // a job out in the town: its spots (scrub a side, get paid, give the dog back) and not the client's usual door
   const busy = G.job ? G.job.client.houseId : null;
   for (const s of jobSpots()) L.push(s);
+  for (const s of friendSpots()) L.push(s);
   if (cartOwned() && !G.driving && G.cart) add("cart", G.cart.x, G.cart.z, "🛺", "Drive the golf cart", enterCart, 2.3);
   for (const hs of HOUSES) {
     if (hs.id === busy) continue;
@@ -299,8 +314,15 @@ function interactables() {
   add("garden", SPOTS.garden.x, SPOTS.garden.z, "🌻", "Community Garden", () => SC.openGive("garden"), 3);
   for (const k in SPOTS) if (SPOTS[k].stand && (!G.stand || G.stand.spot === SPOTS[k].stand)) add(k, SPOTS[k].x, SPOTS[k].z, "🍋", G.stand ? "My stand" : "Lemonade stand", () => openStandSpot(k), 2.2);
   if (npcs.truck) add("icecream", npcs.truck.x, npcs.truck.z, "🍦", "Ice cream!", SC.iceCream, 3.8);
-  if (S.dreamsOwned.includes("treehouse")) add("treehouse", TREEHOUSE.x + 0.4, TREEHOUSE.z + 2.6, "🌳", "Film in your treehouse", () => film(S.daily.trend), 2.4);
+  if (S.dreamsOwned.includes("treehouse") && !G.driving) add("thclimb", TH.base.x, TH.base.z, "🌳", "Climb up to the treehouse", () => { startClimb(G, player); sticker("treeclimb"); }, 1.8);
   return L;
+}
+// The telescope: what you can see from up here (a little fun, and a money thought to take home)
+function treeScope() {
+  const sights = [["🍦", "The ice cream truck is driving around town!"], ["🏊", "Kids are splashing at the pool. Hot days = lemonade days!"],
+    ["🏷️", "You can spot a yard sale from up here!"], ["⛲", "Someone is dancing at the fountain. ShineCam!"], ["🐾", "The shelter dogs are playing outside."]];
+  const [icon, text] = sights[Math.floor(Math.random() * sights.length)];
+  toast(text, { icon, ms: 4000 });
 }
 function fleaMenu() {
   if (!E.isWeekend(S.day)) { toast("The Flea Market is open on Saturday and Sunday!", { icon: "⛺", say: true, key: "fleaclosed" }); return; }
@@ -354,6 +376,7 @@ let warnedLate = false;
 function onDayStart() {
   warnedLate = false;
   setHosts(S.daily);
+  placeFriends();
   G.refreshWorld();
   setSky(S.time, S.daily.weather);
   const W = E.WEATHER[S.daily.weather];
@@ -363,14 +386,23 @@ function onDayStart() {
 G.endDay = () => {
   if (G.ending) return;
   G.ending = true;
-  closeStand(); closeAll(); cancelFieldJob();
+  closeStand(); closeAll(); cancelFieldJob(); leaveTree();
   G.auto = null; G.guide = null;
   G.pos.x = START.x; G.pos.z = START.z; G.yaw = 0;
   S.pos = { x: START.x, z: START.z, yaw: 0 };
   G.camYaw = Math.PI;
   SC.recap(() => { G.ending = false; onDayStart(); });
 };
-G.quit = () => { closeStand(); cancelFieldJob(); G.playing = false; S.pos = { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; save(); SC.titleScreen(startGame); };
+G.quit = () => { closeStand(); cancelFieldJob(); G.playing = false; S.pos = herePos(); leaveTree(); save(); SC.titleScreen(startGame); };
+// Where to save the kid: up in the treehouse (or on its ladder) counts as the foot of the ladder.
+function herePos() { return G.tree ? { x: TH.base.x, z: TH.base.z, yaw: Math.PI / 2 } : { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; }
+// Back on the ground at once (bedtime, quitting): no climb, the roof back on.
+function leaveTree() {
+  if (!G.tree) return;
+  G.tree = null; G.pos.x = TH.base.x; G.pos.z = TH.base.z;
+  if (player) { if (player.hold) { player.holding = null; player.hold(null); } if (player.body) player.body.rotation.y = 0; player.root.position.y = 0; }
+  if (world.dyn.treehouseRoof) world.dyn.treehouseRoof.visible = true;
+}
 G.playSecs = 0;
 G.resetTimer = () => { G.playSecs = 0; };
 
@@ -399,6 +431,8 @@ async function startGame() {
     document.body.classList.add("playing");
     onDayStart();
   };
+  // testing: ?treehouse=1 gives this player the treehouse dream (to try the ladder without saving up $300 first)
+  if (new URLSearchParams(location.search).get("treehouse") === "1" && !S.dreamsOwned.includes("treehouse")) { S.dreamsOwned.push("treehouse"); if (S.dream === "treehouse") S.dream = null; save(); }
   if (!S.dream && S.dreamsOwned.length < Object.keys(E.DREAMS).length) SC.pickDream(false, go); else go();
 }
 
@@ -408,6 +442,8 @@ const clock = { warned: false };
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
+  // the character line-up (select.js) has the screen to itself while it's open
+  if (G.sel) { G.sel.update(dt); renderer.render(G.sel.scene, G.sel.cam); return; }
   pollInput(dt);
   if (G.playing && S && S.daily) {
     const block = blocking() || Mini.active;
@@ -427,7 +463,7 @@ function frame(now) {
       updateStand(dt);
       G.playSecs += dt;
       const lim = settings().limitMin;
-      if (lim && G.playSecs > lim * 60 && !anyPanel()) { closeStand(); S.pos = { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; SC.timeUp(() => { G.playSecs = 0; }); }
+      if (lim && G.playSecs > lim * 60 && !anyPanel()) { closeStand(); S.pos = herePos(); SC.timeUp(() => { G.playSecs = 0; }); }
       if (G.boost > 0) G.boost -= dt;
     } else {
       if (Input.take("back") && !Mini.active) closeTop();
@@ -437,12 +473,13 @@ function frame(now) {
       if (blocking()) hud.act.style.display = "none";
     }
     updateNpcs(dt);
+    updateFriends(dt);
     updateStreets(dt);
     updateGuide(dt);
     updateHomeTrail(dt);
     updateFieldJobs(dt);
     setSky(S.time, S.daily.weather);
-    saveT += dt; if (saveT > 15) { saveT = 0; S.pos = { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; save(); }
+    saveT += dt; if (saveT > 15) { saveT = 0; S.pos = herePos(); save(); }
     hudT += dt; if (hudT > 0.3) { hudT = 0; G.hud(); }
   } else if (!G.playing) {
     // title: slow orbit over the town
@@ -467,14 +504,16 @@ function movePlayer(dt) {
   const manual = Math.hypot(mx, my) > 0.15;
   let vx = 0, vz = 0, sp = 0;
   if (G.driving) { driveCart(dt, mx, my, manual); return afterMove(dt, Math.abs(G.vel)); }
+  // the treehouse ladder: the climb drives the kid (no walking until they're up)
+  if (G.tree && G.tree.ph !== "in") { const s = stepTree(G, player, dt); return afterMove(dt, s); }
   if (manual) {
     G.auto = null;
     const fx = -Math.sin(G.camYaw), fz = -Math.cos(G.camYaw), rx = Math.cos(G.camYaw), rz = -Math.sin(G.camYaw);
     vx = rx * mx + fx * my; vz = rz * mx + fz * my;
     const m = Math.min(1, Math.hypot(mx, my));
-    sp = speedNow() * m;
+    sp = (G.tree ? 2.4 : speedNow()) * m;
     const l = Math.hypot(vx, vz); vx /= l; vz /= l;
-  } else if (G.auto && G.auto.length) {
+  } else if (G.auto && G.auto.length && !G.tree) {
     const t = G.auto[0], dx = t.x - G.pos.x, dz = t.z - G.pos.z, d = Math.hypot(dx, dz);
     if (d < 0.7) { G.auto.shift(); if (!G.auto.length) G.auto = null; }
     else { vx = dx / d; vz = dz / d; sp = speedNow(); }
@@ -482,7 +521,7 @@ function movePlayer(dt) {
   if (sp > 0) {
     const ox = G.pos.x, oz = G.pos.z;
     G.pos.x += vx * sp * dt; G.pos.z += vz * sp * dt;
-    collide(G.pos, 0.4);
+    if (G.tree) clampInside(G.pos); else collide(G.pos, 0.4);
     // stuck on auto-walk (something in the way): skip to the next point
     if (G.auto && Math.hypot(G.pos.x - ox, G.pos.z - oz) < sp * dt * 0.2) { G.stuck = (G.stuck || 0) + dt; if (G.stuck > 0.8) { G.stuck = 0; G.auto.shift(); } } else G.stuck = 0;
     const want = Math.atan2(vx, vz);
@@ -523,10 +562,18 @@ function driveCart(dt, mx, my, manual) {
   }
 }
 function afterMove(dt, sp) {
-  player.root.position.set(G.pos.x, player.root.userData.lift || 0, G.pos.z);
+  if (!!G.tree !== !!G.treeWas) {   // onto / off the ladder: the bike goes / comes back, the 🌳 marker hides / shows
+    G.treeWas = !!G.tree; syncRides();
+    world.markers.treehouse.visible = !G.tree && S.dreamsOwned.includes("treehouse");
+  }
+  player.root.position.set(G.pos.x, (player.root.userData.lift || 0) + (G.tree ? G.tree.y : 0), G.pos.z);
   player.root.rotation.y = G.yaw;
+  // inside the treehouse the roof (and the oak's canopy) lift off so the camera can look down into the room
+  const inside = !!(G.tree && (G.tree.ph === "in" || G.tree.ph === "down0" || (G.tree.ph === "over" && G.tree.t > 0.5)));
+  if (world.dyn.treehouseRoof && world.dyn.treehouseRoof.visible === inside) { world.dyn.treehouseRoof.visible = !inside; world.markers.treehouse.visible = !G.tree && S.dreamsOwned.includes("treehouse"); }
   // working the lemonade stand: Run It Up's bartending loop while standing at it (seated on a ride stays seated)
-  if (player.hold) {
+  // (on the ladder the climb clip is held: leave it alone)
+  if (player.hold && !(G.tree && G.tree.ph !== "in")) {
     const riding = !!G.driving || rides.bike.visible;
     const want = riding ? "seated" : G.stand && sp === 0 && player.has && player.has("bartend") ? "bartend" : null;
     if (want !== player.holding) { player.holding = want; player.hold(want); }
@@ -557,8 +604,11 @@ function updateGuide(dt) {
 }
 const _t = new THREE.Vector3();
 function updateCamera(dt) {
-  const dist = G.camDist + (G.zoom || 0), p = G.camPitch;
-  _t.set(G.pos.x, 1.4, G.pos.z);
+  // up in the treehouse: closer, and looking down into the room over the walls
+  const up = G.tree ? G.tree.y : 0, inTree = !!(G.tree && G.tree.ph === "in");
+  G.camK = lerp(G.camK || 0, inTree ? 1 : 0, Math.min(1, dt * 3));
+  const dist = lerp(G.camDist + (G.zoom || 0), 6.2 + Math.max(-1.5, Math.min(2, (G.zoom || 0) * 0.4)), G.camK), p = Math.max(G.camPitch, 0.95 * G.camK);
+  _t.set(G.pos.x, 1.4 + up, G.pos.z);
   const cx = _t.x + Math.sin(G.camYaw) * Math.cos(p) * dist, cy = _t.y + Math.sin(p) * dist, cz = _t.z + Math.cos(G.camYaw) * Math.cos(p) * dist;
   const k = G.playing ? Math.min(1, dt * 8) : 1;
   camera.position.x = lerp(camera.position.x, cx, k); camera.position.y = lerp(camera.position.y, cy, k); camera.position.z = lerp(camera.position.z, cz, k);
@@ -570,10 +620,10 @@ function updateCamera(dt) {
 initInput(canvas, { overlayOpen: () => anyPanel() && !Mini.active });
 addEventListener("pointerdown", () => unlockAudio(), { once: true });
 addEventListener("keydown", () => unlockAudio(), { once: true });
-addEventListener("pagehide", () => { if (G.playing && S) { S.pos = { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; save(); } });
-document.addEventListener("visibilitychange", () => { if (document.hidden && G.playing && S) { S.pos = { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; save(); } });
+addEventListener("pagehide", () => { if (G.playing && S) { S.pos = herePos(); save(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden && G.playing && S) { S.pos = herePos(); save(); } });
 setSky(11, "sunny");
 loadAudio().finally(() => { const ld = document.getElementById("loading"); if (ld) ld.remove(); SC.titleScreen(startGame); });
 requestAnimationFrame(frame);
 // for testing in the console
-window.SCD = { G, get S() { return S; }, E, start: startGame, frame, openJob, enterCart, exitCart, Input };
+window.SCD = { G, get S() { return S; }, E, start: startGame, frame, openJob, enterCart, exitCart, Input, TH, climb: () => startClimb(G, player), down: () => startDown(G, player) };

@@ -41,7 +41,7 @@ export async function loadTown(onEach, first = []) {
   }
 }
 const LOOPS = new Set(["m_idle", "m_walk", "m_run", "f_idle", "f_walk", "f_run", "dance_hiphop", "kneel", "bartend",
-  "box_idle", "box_walk", "pushing", "push", "pull_heavy", "moving_object"]);
+  "box_idle", "box_walk", "pushing", "push", "pull_heavy", "moving_object", "ladder_climb"]);
 const BLEND = 0.2;
 
 const loading = {};
@@ -210,23 +210,25 @@ export class Body {
     }
     this.base = { cl, t: t || 0 };
   }
-  hold(key) { this.held = key || null; }
+  // a loop that overrides walking; rate < 0 plays it backwards (2026-12-10: climbing down the treehouse ladder)
+  hold(key, rate = 1) { this.held = key || null; this.heldRate = rate; }
   // 2026-12-09: a carry style that replaces idle/walk/run while it's set: { idle, walk, speed } (speed = the m/s the walk
   // clip's feet match), e.g. pushing the mower or carrying a box. null = back to normal.
   carry(style) { this.loco = style || null; }
   // a one-shot over whatever is playing; `to` cuts it short (seconds into the clip), e.g. the handshake's slow settle
-  play(key, rate = 1, to) {
+  // o.from = start that far into the clip; o.flat = keep the hips at their rest height (the game moves the body)
+  play(key, rate = 1, to, o = {}) {
     const cl = this.M.clips[key];
     if (!cl) return 0;
-    const end = Math.min(cl.dur, to || cl.dur);
-    this.shot = { cl, t: 0, rate, w: 0, end };
-    return end / rate;
+    const end = Math.min(cl.dur, to || cl.dur), from = Math.max(0, Math.min(end, o.from || 0));
+    this.shot = { cl, t: from, rate, w: 0, end, flat: !!o.flat };
+    return (end - from) / rate;
   }
   update(dt, speed = 0) {
     const M = this.M, x = this.sex;
     let key, rate = 1;
     const L = this.loco;
-    if (this.held && M.clips[this.held]) key = this.held;
+    if (this.held && M.clips[this.held]) { key = this.held; rate = this.heldRate || 1; }
     else if (L && M.clips[L.walk] && speed >= 0.15) { key = L.walk; rate = Math.max(0.6, Math.min(1.8, speed / (L.speed || 2))); }
     else if (L && M.clips[L.idle] && speed < 0.15) key = L.idle;
     else if (speed < 0.15) key = x + "_idle";
@@ -235,7 +237,7 @@ export class Body {
     else { key = x + "_run"; rate = Math.max(0.75, Math.min(1.5, speed / 5.2)); }
     this.setBase(key);
     const b = this.base;
-    b.t = b.cl.loop ? (b.t + dt * rate) % b.cl.dur : Math.min(b.cl.dur, b.t + dt * rate);
+    b.t = b.cl.loop ? (((b.t + dt * rate) % b.cl.dur) + b.cl.dur) % b.cl.dur : Math.max(0, Math.min(b.cl.dur, b.t + dt * rate));
     if (this.blend < 1) this.blend = Math.min(1, this.blend + dt / BLEND);
     const q = this.q;
     q.set(M.rest);
@@ -252,7 +254,7 @@ export class Body {
       s.w = Math.min(1, s.w + dt / 0.15);
       const w = Math.max(0, Math.min(s.w, (end - s.t) / 0.2));
       sample(s.cl, s.t, q, w);
-      const h = hipsY(s.cl, s.t);
+      const h = s.flat ? M.hipsRest[1] : hipsY(s.cl, s.t);
       if (h !== null) hy += (h - hy) * w;
       if (s.t >= end) this.shot = null;
     }

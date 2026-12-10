@@ -8,6 +8,7 @@ import { ROADS, EDGE, HOUSES, SPOTS, TREEHOUSE, yard } from "./town.js";
 import { clamp, lerp } from "./util.js";
 import { setupSun, makeSky, skyColors, makeLawnLife } from "./look.js";
 import { setVehicleEnvLevel } from "./vehicles.js";
+import { buildTreehouse } from "./treehouse.js";
 
 // run fn with batch B set to surface kind k, then put the kind back
 const as = (B, k, fn) => { const k0 = B.k; B.as(k); fn(); B.as(k0); };
@@ -89,28 +90,72 @@ export function bubbleSprite(e, ring = "#ffb703", size = 1.7) {
 }
 export function setBubble(s, e, ring = "#ffb703") { s.material.map = bubbleTexture(e, ring); s.material.needsUpdate = true; }
 
-function sign(text, w, h, bg, fg, x, y, z, ry, sub) {
-  const c = document.createElement("canvas"); c.width = 512; c.height = Math.round(512 * h / w);
-  const g = c.getContext("2d");
-  g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height);
-  g.strokeStyle = "rgba(255,255,255,0.85)"; g.lineWidth = 10; g.strokeRect(8, 8, c.width - 16, c.height - 16);
+// 2026-12-10 (user: "make sure the lemonade stand, street signs and any signs are high poly ... the beams of posts are
+// flickering in and out"). A sign used to be one flat plane: one-sided (it vanished from behind), parked 1 cm off a
+// board or with a post poking through it, so the two fought for the same pixels and flickered. Now it's a real board:
+// a rounded, bevelled slab with thickness, the lettering on BOTH faces lifted clear with polygonOffset, and (o.posts)
+// two round posts with ball caps standing beside it, not through it.
+const SG = {
+  post: new THREE.CylinderGeometry(1, 1, 1, 20).translate(0, 0.5, 0),
+  cap: new THREE.SphereGeometry(1, 20, 12),
+  postMat: new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.85 }),
+  metal: new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.45, metalness: 0.6 })
+};
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+function roundShape(w, h, r) {
+  const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r);
+  s.quadraticCurveTo(x + w, y + h, x + w - r, y + h); s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s;
+}
+// the lettering face: a canvas with see-through rounded corners on a plane, drawn in front of the board
+function faceMat(c) {
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+}
+function sign(text, w, h, bg, fg, x, y, z, ry, sub, o = {}) {
+  const PX = 1024, c = document.createElement("canvas"); c.width = PX; c.height = Math.round(PX * h / w);
+  const g = c.getContext("2d"), rad = Math.min(c.height * 0.16, 60);
+  roundRect(g, 4, 4, c.width - 8, c.height - 8, rad); g.fillStyle = bg; g.fill();
+  roundRect(g, 18, 18, c.width - 36, c.height - 36, rad * 0.7); g.strokeStyle = "rgba(255,255,255,0.88)"; g.lineWidth = 12; g.stroke();
   g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle";
-  let fs = Math.min(c.height * (sub ? 0.46 : 0.62), 120);
+  let fs = Math.min(c.height * (sub ? 0.46 : 0.62), 240);
   g.font = "bold " + fs + "px 'Trebuchet MS','Arial Rounded MT Bold',sans-serif";
-  while (g.measureText(text).width > c.width - 40 && fs > 12) { fs -= 4; g.font = "bold " + fs + "px 'Trebuchet MS',sans-serif"; }
+  while (g.measureText(text).width > c.width - 90 && fs > 20) { fs -= 6; g.font = "bold " + fs + "px 'Trebuchet MS',sans-serif"; }
   g.fillText(text, c.width / 2, c.height * (sub ? 0.4 : 0.53));
   if (sub) { g.font = "bold " + Math.round(fs * 0.5) + "px 'Trebuchet MS',sans-serif"; g.fillText(sub, c.width / 2, c.height * 0.76); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t }));
-  m.position.set(x, y, z); m.rotation.y = ry;
-  world.scene.add(m);
-  return m;
+  const grp = new THREE.Group();
+  // the board: rounded + bevelled, a touch bigger than the lettering so a rim shows round it
+  const r = Math.min(w, h) * 0.16, depth = 0.04, bev = 0.014;
+  const bg3 = new THREE.ExtrudeGeometry(roundShape(w + 0.04, h + 0.04, r), { depth, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 4, curveSegments: 10 });
+  bg3.translate(0, 0, -depth / 2);
+  const board = new THREE.Mesh(bg3, new THREE.MeshStandardMaterial({ color: new THREE.Color(o.rim || "#f4f1ea"), roughness: 0.55 }));
+  board.castShadow = true; grp.add(board);
+  const mat = faceMat(c), pl = new THREE.PlaneGeometry(w, h), off = depth / 2 + bev + 0.003;
+  const front = new THREE.Mesh(pl, mat); front.position.z = off; grp.add(front);
+  const back = new THREE.Mesh(pl, mat); back.position.z = -off; back.rotation.y = Math.PI; grp.add(back);
+  // posts beside the board, from the ground up past its top
+  if (o.posts) {
+    const pr = o.postR || 0.07, top = h / 2 + 0.12, px = w / 2 + 0.04 + bev + pr * 0.6;
+    for (const s of [-1, 1]) {
+      const p = new THREE.Mesh(SG.post, SG.postMat); p.scale.set(pr, y + top, pr); p.position.set(s * px, -y, 0); p.castShadow = true; grp.add(p);
+      const cp = new THREE.Mesh(SG.cap, SG.postMat); cp.scale.setScalar(pr * 1.25); cp.position.set(s * px, top, 0); grp.add(cp);
+    }
+  }
+  grp.position.set(x, y, z); grp.rotation.y = ry;
+  world.scene.add(grp);
+  return grp;
 }
 // rotation that makes a +z-facing plane face a direction
 const FACE = { n: Math.PI, s: 0, e: Math.PI / 2, w: -Math.PI / 2 };
 
 // ---------------------------------------------------------------- building blocks
 function tree(B, x, z, s = 1, col = true) {
+  // keep the treehouse yard clear (its own oak is in treehouse.js); a tree here blocks the ladder and the camera
+  if (x > TREEHOUSE.x - 3.5 && x < TREEHOUSE.x + 6 && z > TREEHOUSE.z - 3.5 && z < TREEHOUSE.z + 3.5) return;
   const h = Math.abs(Math.round(x * 7 + z * 13));
   const leaf = C.leaf[h % C.leaf.length], leaf2 = shade(leaf, 0.86), leaf3 = shade(leaf, 1.1);
   as(B, SURF.bark, () => {
@@ -152,8 +197,8 @@ function bench(B, x, z, ry = 0) {
 // street lamp: a post with a base, a curved arm and a lantern
 function lamp(B, x, z, ry = 0) {
   const cx = Math.cos(ry), sx = Math.sin(ry);
-  B.add(GEO.cyl8, x, 0, z, 0.16, 0.35, 0.16, 0x2b2d42);
-  B.add(GEO.cyl8, x, 0.35, z, 0.07, 3.5, 0.07, 0x2b2d42);
+  B.add(GEO.cyl, x, 0, z, 0.16, 0.35, 0.16, 0x2b2d42);
+  B.add(GEO.cyl, x, 0.35, z, 0.075, 3.5, 0.075, 0x2b2d42);
   B.add(GEO.box, x + cx * 0.35, 3.75, z - sx * 0.35, 0.8, 0.06, 0.06, 0x2b2d42, ry);
   B.add(GEO.cyl8, x + cx * 0.7, 3.4, z - sx * 0.7, 0.2, 0.32, 0.2, 0xfff3b0);
   B.add(GEO.cone, x + cx * 0.7, 3.7, z - sx * 0.7, 0.3, 0.22, 0.3, 0x2b2d42);
@@ -171,10 +216,39 @@ function bin(B, x, z, color = 0x2a9d8f) {
   circ(x, z, 0.35);
 }
 // a stop sign: red octagon on a post, turned to face the traffic it stops
+// 2026-12-10: was a thin 8-sided cylinder on a 6-sided post, turned by stacked rotations, with no face: from a moving
+// camera it read as a spinning disc. Now a bevelled octagon plate (STOP on the front, bare grey metal on the back)
+// bolted to a round post with a bracket, one group turned once to face its traffic.
+let STOP = null;
+function stopParts() {
+  if (STOP) return STOP;
+  const R = 0.37, oct = new THREE.Shape();
+  for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; k ? oct.lineTo(Math.cos(a) * R, Math.sin(a) * R) : oct.moveTo(Math.cos(a) * R, Math.sin(a) * R); }
+  const plate = new THREE.ExtrudeGeometry(oct, { depth: 0.018, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 3 });
+  plate.translate(0, 0, -0.009);
+  // the face: red octagon, white border, STOP; see-through outside the octagon
+  const c = document.createElement("canvas"); c.width = c.height = 512;
+  const g = c.getContext("2d"), oc = (r) => { g.beginPath(); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; g.lineTo(256 + Math.cos(a) * r, 256 + Math.sin(a) * r); } g.closePath(); };
+  oc(254); g.fillStyle = "#ffffff"; g.fill(); oc(232); g.fillStyle = "#c81d25"; g.fill();
+  g.fillStyle = "#ffffff"; g.font = "bold 150px 'Arial Black','Trebuchet MS',sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("STOP", 256, 262);
+  STOP = {
+    plate, metal: new THREE.MeshStandardMaterial({ color: 0xb8bec6, roughness: 0.4, metalness: 0.55 }),
+    face: new THREE.PlaneGeometry((R + 0.006) * 2 * 256 / 254, (R + 0.006) * 2 * 256 / 254), faceMat: faceMat(c),   // the drawn octagon (r 254 of 256) = the plate + its bevel
+    post: new THREE.MeshStandardMaterial({ color: 0x7d8590, roughness: 0.5, metalness: 0.5 }),
+    bracket: new THREE.BoxGeometry(0.09, 0.16, 0.03)
+  };
+  return STOP;
+}
 function stopSign(B, x, z, ry) {
-  B.add(GEO.cyl6, x, 0, z, 0.05, 2.2, 0.05, 0x8d99ae);
-  B.add(GEO.cyl8, x, 2.2, z, 0.38, 0.05, 0.38, 0xffffff, ry, Math.PI / 2, Math.PI / 8);
-  B.add(GEO.cyl8, x, 2.2, z, 0.34, 0.06, 0.34, 0xd62828, ry, Math.PI / 2, Math.PI / 8);
+  const P = stopParts(), grp = new THREE.Group();
+  const post = new THREE.Mesh(SG.post, P.post); post.scale.set(0.035, 2.5, 0.035); post.castShadow = true; grp.add(post);
+  const cap = new THREE.Mesh(SG.cap, P.post); cap.scale.setScalar(0.038); cap.position.y = 2.5; grp.add(cap);
+  for (const y of [2.18, 2.52]) { const b = new THREE.Mesh(P.bracket, P.post); b.position.set(0, y, 0.045); grp.add(b); }
+  const sgn = new THREE.Group(); sgn.position.set(0, 2.35, 0.075); grp.add(sgn);
+  const pl = new THREE.Mesh(P.plate, P.metal); pl.castShadow = true; sgn.add(pl);
+  const f = new THREE.Mesh(P.face, P.faceMat); f.position.z = 0.009 + 0.006 + 0.003; sgn.add(f);
+  grp.position.set(x, 0, z); grp.rotation.y = ry;
+  world.scene.add(grp);
 }
 function fence(B, x0, z0, x1, z1, color = C.white, h = 0.9) {
   const len = Math.hypot(x1 - x0, z1 - z0), ry = Math.atan2(-(z1 - z0), x1 - x0);
@@ -355,7 +429,8 @@ function garage(B, h) {
   });
   for (const sx of [-1, 1]) box(gx + sx * (gw / 2 - t / 2), gz, t + 0.1, gd);
   box(gx, gz - s * (gd / 2 - t / 2), gw, t + 0.1);
-  sign(h.big ? "HOME" : h.name, h.big ? 2.2 : 2.6, 0.55, "#ffffff", "#3d405b", h.x - 1.4 + (h.big ? 0 : 0), 1.62, h.z + s * 6.92, FACE[h.face]).scale.set(0.42, 0.42, 1);
+  // the name plate sits on top of the mailbox (it used to float just in front of it)
+  sign(h.big ? "HOME" : h.name, h.big ? 2.2 : 2.6, 0.55, "#ffffff", "#3d405b", h.x - 1.4, 1.62, h.z + s * 6.6, FACE[h.face]).scale.set(0.42, 0.42, 0.42);
 }
 
 function square(B) {
@@ -400,8 +475,7 @@ function park(B, dyn) {
   for (const [x, z] of [[-12, -30], [-12, -52], [12, -30], [12, -53], [-3, -32], [4, -33], [-13, -40], [13, -40], [-3, -53]]) tree(B, x, z, 1.1);
   bench(B, -3, -36, 0); bench(B, 3, -44, Math.PI);
   for (const [x, z] of [[-4, -38], [4, -38]]) { B.add(GEO.cyl, x, 0, z, 1.3, 0.35, 1.3, 0x8d6e63); for (let k = 0; k < 6; k++) B.add(GEO.ball, x + Math.cos(k) * 0.8, 0.45, z + Math.sin(k) * 0.8, 0.25, 0.25, 0.25, [0xff006e, 0xffbe0b, 0xfb5607, 0x8338ec][k % 4]); circ(x, z, 1.3); }
-  sign("SUNNY HOLLOW PARK", 4, 0.8, "#2a9d8f", "#fff", cx - 4, 1.6, -25.4, 0);
-  B.add(GEO.box, cx - 4, 0, -25.5, 0.15, 1.2, 0.15, C.wood);
+  sign("SUNNY HOLLOW PARK", 4, 0.8, "#2a9d8f", "#fff", cx - 4, 1.6, -25.4, 0, null, { posts: true });
   // gift: big slide
   dyn.slide = new THREE.Group();
   {
@@ -467,8 +541,7 @@ function southBlock(B, dyn) {
   // flea market lot (stalls only on weekends)
   as(B, SURF.asphalt, () => B.flat(-6, 40, 18, 24, 0xa9adb3, 0.035));
   for (const x of [-11, -6, -1]) B.flat(x + 2.5, 40, 0.12, 22, 0xf8f9fa, 0.045);   // parking lines
-  B.add(GEO.box, -12, 0, 27.4, 0.15, 1.3, 0.15, C.wood);
-  sign("FLEA MARKET", 3.6, 0.9, "#f77f00", "#fff", -12, 1.7, 27.5, Math.PI, "Weekends!");
+  sign("FLEA MARKET", 3.6, 0.9, "#f77f00", "#fff", -12, 1.7, 27.5, Math.PI, "Weekends!", { posts: true });
   dyn.flea = new THREE.Group();
   {
     const g = new Batch();
@@ -502,8 +575,7 @@ function westSouth(B, dyn) {
   fence(B, -37, 31, -32, 31, 0x6a994e, 0.7); fence(B, -28, 31, -23, 31, 0x6a994e, 0.7);
   for (const x of [-34, -26]) for (const z of [36, 42, 48]) { B.box(x, 0, z, 4, 0.5, 2.4, 0x7f5539); B.flat(x, z, 3.6, 2, 0x6b4226, 0.52); for (let k = 0; k < 4; k++) bush(B, x - 1.4 + k * 0.95, z, 0.45, 0x2d6a4f); box(x, z, 4, 2.4); }
   B.add(GEO.cyl6, -30, 0, 45, 0.08, 2.2, 0.08, C.wood); B.box(-30, 1.5, 45, 1.6, 0.12, 0.12, C.wood); B.add(GEO.ball, -30, 2.3, 45, 0.3, 0.3, 0.3, 0xffd166); B.add(GEO.cone, -30, 2.5, 45, 0.45, 0.4, 0.45, 0xbc6c25);
-  sign("COMMUNITY GARDEN", 4, 0.8, "#6a994e", "#fff", -30, 1.6, 30.6, Math.PI);
-  B.add(GEO.box, -30, 0, 30.7, 0.15, 1.2, 0.15, C.wood);
+  sign("COMMUNITY GARDEN", 4, 0.8, "#6a994e", "#fff", -30, 1.6, 30.6, Math.PI, null, { posts: true });
   // gifts
   const mk = (fn) => { const g = new Batch(); fn(g); const grp = new THREE.Group(); grp.add(g.build(vcMat())); grp.visible = false; return grp; };
   dyn.dogbeds = mk((g) => { for (const x of [-51, -48, -45]) { g.add(GEO.cyl, x, 0, 50, 0.9, 0.3, 0.7, 0xe63946); g.add(GEO.cyl, x, 0.12, 50, 0.7, 0.2, 0.5, 0xffe5ec); } });
@@ -534,8 +606,7 @@ function outskirts(B) {
   }
   // block corners + street trees
   for (const cx of [-40, 40]) for (const cz of [-40, 0]) { if (cx === 40 && cz === -40) continue; tree(B, cx - 12.5, cz - 1.5, 0.75); tree(B, cx + 12.5, cz + 1.5, 0.75); }
-  sign("Welcome to SUNNY HOLLOW", 6, 1.2, "#ffb703", "#3d405b", -66.5, 2, -40, Math.PI / 2);
-  B.add(GEO.box, -66.6, 0, -42.6, 0.2, 2.6, 0.2, C.wood); B.add(GEO.box, -66.6, 0, -37.4, 0.2, 2.6, 0.2, C.wood);
+  sign("Welcome to SUNNY HOLLOW", 6, 1.2, "#ffb703", "#3d405b", -66.5, 2, -40, Math.PI / 2, null, { posts: true, postR: 0.1 });
   // (the parked cars are Meshy vehicles now: streets.js)
 }
 
@@ -575,15 +646,16 @@ function stands(dyn) {
     g.add(GEO.cyl, sp.x - 0.5, 1.13, cz, 0.22, 0.45, 0.22, 0xfff176);
     for (let k = 0; k < 3; k++) g.add(GEO.cyl, sp.x + 0.2 + k * 0.28, 1.13, cz, 0.09, 0.2, 0.09, 0xffffff);
     for (const a of [-1, 1]) g.box(sp.x + a * 1.05, 1.05, cz - dir * 0.4, 0.08, 1.3, 0.08, 0xffffff);
-    g.box(sp.x, 2.3, cz - dir * 0.4, 2.3, 0.45, 0.08, 0xffd60a);
+    // the LEMONADE board is the sign itself now (a flat label 1 cm off a yellow box used to flicker against it)
     const grp = new THREE.Group(); grp.add(g.build(vcMat()));
-    const s = sign("LEMONADE", 2, 0.4, "#ffd60a", "#e63946", sp.x, 2.3, cz - dir * 0.35, dir > 0 ? 0 : Math.PI);
+    const s = sign("LEMONADE", 2.02, 0.42, "#ffd60a", "#e63946", sp.x, 2.52, cz - dir * 0.4, dir > 0 ? 0 : Math.PI, null, { rim: "#ffffff" });
     world.scene.remove(s); grp.add(s);
     // umbrella + sign (upgrades)
-    const um = new Batch(); um.add(GEO.cyl6, sp.x + 1.4, 0, cz, 0.05, 2.6, 0.05, 0xffffff); um.add(GEO.cone, sp.x + 1.4, 2.4, cz, 1.6, 0.7, 1.6, 0xff006e);
+    const um = new Batch(); um.add(GEO.cyl, sp.x + 1.4, 0, cz, 0.05, 2.6, 0.05, 0xffffff); um.add(GEO.cone, sp.x + 1.4, 2.4, cz, 1.6, 0.7, 1.6, 0xff006e);
     grp.userData.umbrella = um.build(vcMat()); grp.add(grp.userData.umbrella);
-    const sg = new Batch(); sg.add(GEO.box, sp.x - 1.9, 0, cz + dir * 0.5, 0.08, 1.1, 0.08, C.wood); sg.add(GEO.box, sp.x - 1.9, 1.1, cz + dir * 0.5, 1.1, 0.8, 0.08, 0xff006e);
-    grp.userData.sign = sg.build(vcMat()); grp.add(grp.userData.sign);
+    // the Sign upgrade: a real two-post board by the road (was a blank pink box on a stick)
+    const sg = sign("ICE COLD", 1.1, 0.75, "#ff006e", "#ffffff", sp.x - 1.95, 0.95, cz + dir * 0.5, dir > 0 ? 0 : Math.PI, "LEMONADE", { posts: true, postR: 0.045 });
+    world.scene.remove(sg); grp.userData.sign = sg; grp.add(sg);
     grp.userData.counter = { x: sp.x, z: cz, dir };
     grp.visible = false;
     const col = { x0: sp.x - 1.15, x1: sp.x + 1.15, z0: cz - 0.5, z1: cz + 0.5, off: true };
@@ -592,17 +664,11 @@ function stands(dyn) {
   }
 }
 function dreamsDyn(dyn) {
-  // treehouse in the home back yard
-  const g = new Batch();
-  const { x, z } = TREEHOUSE;
-  g.add(GEO.cyl6, x, 0, z, 0.55, 3.2, 0.55, C.trunk);
-  g.box(x, 3, z, 3.6, 0.25, 3.2, C.wood);
-  g.box(x, 3.25, z, 3, 2, 2.6, 0xe9c46a); g.add(GEO.pyr, x, 5.25, z, 2.5, 1.4, 2.3, 0xe76f51);
-  g.box(x, 3.6, z + 1.31, 0.9, 1.1, 0.05, 0x7a4b2a);
-  g.add(GEO.ico, x - 1.2, 6.2, z - 0.5, 2.2, 1.8, 2.2, 0x52b788); g.add(GEO.ico, x + 1.5, 5.8, z + 0.6, 1.8, 1.5, 1.8, 0x40916c);
-  for (let k = 0; k < 6; k++) g.box(x + 0.4, k * 0.5, z + 1.9, 0.9, 0.08, 0.12, C.wood);
-  dyn.treehouse = new THREE.Group(); dyn.treehouse.add(g.build(vcMat())); dyn.treehouse.visible = false;
-  dyn.treehouseCol = { c: true, x, z, r: 0.7, off: true }; world.colliders.push(dyn.treehouseCol);
+  // treehouse in the home back yard (2026-12-10: built out with a ladder to climb and a detailed inside, treehouse.js)
+  const th = buildTreehouse();
+  dyn.treehouse = th.group; dyn.treehouse.visible = false;
+  dyn.treehouseRoof = th.roof; dyn.treehouseGlow = th.glow;
+  dyn.treehouseCols = th.colliders; for (const c of th.colliders) world.colliders.push(c);
   // art studio: a little shed with a paint splash roof next to home
   const a = new Batch();
   a.box(-40, 0, -42.5, 3, 2.4, 2.6, 0xffffff); a.add(GEO.pyr, -40, 2.4, -42.5, 2.4, 1, 2.1, 0x9d4edd);
@@ -754,7 +820,7 @@ export function showSale(houseId, items, colors) {
 }
 export function showDream(id, on) {
   const d = world.dyn;
-  if (id === "treehouse") { d.treehouse.visible = on; d.treehouseCol.off = !on; }
+  if (id === "treehouse") { d.treehouse.visible = on; for (const c of d.treehouseCols) c.off = !on; }
   if (id === "art") { d.studio.visible = on; d.studioCol.off = !on; }
 }
 

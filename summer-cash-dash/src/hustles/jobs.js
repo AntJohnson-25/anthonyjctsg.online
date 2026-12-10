@@ -2,7 +2,7 @@
 // Every job happens out in the town (fieldjobs.js): wash the car, walk the dog, and (2026-12-09, replacing the tap
 // mini-games) mow the back lawn with a real mower, water the roses with the hose, tidy the garage.
 // Every job ends with a handshake with the client, then the pay.
-import { S, earn, sticker, emit, save } from "../state.js";
+import { S, earn, sticker, emit, save, venture, ventureMade } from "../state.js";
 import { JOBS } from "../econ.js";
 import { house } from "../town.js";
 import { panel, h, btn, coin, toast } from "../ui.js";
@@ -41,12 +41,15 @@ export function openJob(houseId) {
   // shake on it, then get paid; after() = the field job's clean-up (the car drives off, the dog goes home)
   const finish = (stars, after) => shakeHands(client.actor, () => {
     if (after) after();
-    const total = pay + (stars - 1);
+    // an odd-job crew with a friend (friends.js): a $3 team bonus, and the pay goes into the partners' split
+    const crew = venture() && venture().kind === "jobs" ? 3 : 0;
+    const total = pay + (stars - 1) + crew;
     earn(total, "jobs");
+    ventureMade("jobs", total);
     sticker("firstjob");
     if (isGrandma) S.daily.grandmaJobs++;
     else { const jb = jobAt(houseId); if (jb) jb.done = true; hostGone(houseId); }
-    toast(`${hs.name}: "Thank you!" You earned $${total}`, { icon: "💰", say: true, key: "jobdone" });
+    toast(`${hs.name}: "Thank you!" You earned $${total}` + (crew ? " (with the $3 team bonus!)" : ""), { icon: "💰", say: !crew, key: "jobdone" });
     emit("progress", "job");
     save(); G.refreshWorld();
   });

@@ -275,3 +275,40 @@ label { font-weight: bold; }
   .panel { max-height: 96vh; max-height: 96dvh; }
   .pbody { padding: 8px 12px 12px; }
 }
+
+/* ---------------------------------------------------------------- 2026-12-10: 3D character line-up (select.js) */
+.selui { position: fixed; inset: 0; pointer-events: none; z-index: 30; display: flex; flex-direction: column; align-items: center; padding: max(14px, env(safe-area-inset-top)) 12px max(18px, env(safe-area-inset-bottom)); }
+.seltitle { font-size: clamp(26px, 5vw, 40px); font-weight: bold; color: #fff; text-shadow: 0 3px 0 rgba(0,0,0,0.22), 0 0 18px rgba(0,0,0,0.15); }
+.selhint { margin-top: 6px; background: rgba(255,255,255,0.9); border-radius: 14px; padding: 6px 14px; font-weight: bold; box-shadow: var(--shadow); }
+.selload { margin-top: 10px; background: rgba(43,45,66,0.85); color: #fff; border-radius: 14px; padding: 6px 14px; font-weight: bold; }
+.selbar { margin-top: auto; pointer-events: auto; }
+.selgo { font-size: 24px; padding: 14px 28px; }
+.selgo:disabled { opacity: 0.45; }
+.picked { align-items: center; gap: 14px; flex-wrap: nowrap; }
+.picked > div { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.picked .heropick img { width: 128px; height: 160px; object-fit: contain; }
+.linkbtn { border: none; background: none; color: var(--blue); font-weight: bold; text-align: left; padding: 4px 0; font-size: 15px; }
+.profbtn .av { position: relative; display: flex; align-items: flex-end; justify-content: center; min-height: 64px; }
+.profbtn .avface { width: 68px; height: 68px; border-radius: 50%; overflow: hidden; background: #ffe8a3; display: block; position: relative; }
+.profbtn .avhero { position: absolute; width: 190px; left: 50%; top: -4px; transform: translateX(-50%); max-width: none; }
+.profbtn .avan { font-size: 28px; position: absolute; right: -6px; bottom: -4px; }
+.profbtn .av .avan:only-child { position: static; font-size: 48px; }
+
+/* bank, investing, online, friends */
+.explain { background: #eef6ff; border: 3px solid #cfe2ff; border-radius: 16px; padding: 10px 14px; font-size: 16px; }
+.cdsum { background: #fff8e1; border: 3px solid var(--sun); border-radius: 16px; padding: 10px 14px; font-size: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
+.nightlist { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.nightlist .nl { display: flex; gap: 8px; align-items: flex-start; background: #fff; border-radius: 12px; padding: 6px 10px; font-size: 15px; }
+.nightlist .nl.big { font-weight: bold; border: 3px solid #8ac926; }
+.venture.on { display: flex; gap: 12px; align-items: center; background: #f3fbe9; border: 3px solid #8ac926; border-radius: 16px; padding: 10px 14px; margin: 8px 0; }
+.venture .vi { font-size: 44px; }
+.venture.on p { margin: 4px 0 0; }
+.card.venture small { font-size: 13px; color: #5c677d; }
+.phone.invest { background: linear-gradient(135deg, #2a9d8f, #3a86ff); }
+.phone .pill.up { color: #2b9348; } .phone .pill.down { color: #e63946; }
+.phone .fine { color: rgba(255,255,255,0.88); }
+.fundhead { margin: 8px 0 2px; }
+.chartbox { background: #fff; border-radius: 16px; padding: 8px 10px; border: 3px solid #f1f3f5; margin: 6px 0; }
+.charttitle { font-weight: bold; font-size: 14px; color: var(--ink); }
+.investchart { width: 100%; height: auto; aspect-ratio: 560 / 170; display: block; touch-action: none; }
+.chartread { font-size: 13px; color: #5c677d; min-height: 18px; }

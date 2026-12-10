@@ -1,7 +1,7 @@
 // Lemonade stand: buy supplies at the Corner Market, open a stand at one of four spots, set a price (and a recipe for
 // older kids), watch customers walk up. Hot days = rush; rainy days = switch to hot cocoa.
 import * as E from "../econ.js";
-import { S, earn, spend, sticker, tip, emit, save, kindness } from "../state.js";
+import { S, earn, spend, sticker, tip, emit, save, kindness, venture, ventureMade } from "../state.js";
 import { SPOTS } from "../town.js";
 import { panel, h, btn, coin, toast, pop, profitCard } from "../ui.js";
 import { showStand } from "../world.js";
@@ -34,7 +34,7 @@ export function openMarket() {
     b.append(h("p", { class: "hint" }, "One pitcher = 2 lemons + 1 scoop of sugar = 8 cups.", S.daily.weather === "rainy" || S.forecast === "rainy" ? " Rainy days? People love hot cocoa! ☕" : ""));
     b.append(h("h3", null, "⭐ Upgrades"));
     const g2 = h("div", { class: "grid" });
-    for (const id of ["sign", "umbrella", "cooler", "wagon", "bigwagon"]) {
+    for (const id of ["sign", "umbrella", "cooler", "bigbag", "wagon", "bigwagon"]) {
       const u = E.UPGRADES[id];
       if (u.needs && !S.upgrades[u.needs]) continue;
       if (S.upgrades[id]) { g2.append(h("div", { class: "card owned" }, h("div", { class: "ci" }, u.icon), h("div", { class: "cn" }, u.name), h("div", { class: "cs" }, "✅ You have it"))); continue; }
@@ -165,7 +165,9 @@ export function updateStand(dt) {
   if (Math.hypot(G.pos.x - st.x, G.pos.z - st.z) > 6) { toast("You left your stand, so it closed.", { icon: "🍋" }); closeStand(); return; }
   const hour = S.time;
   const ctx = { sign: S.upgrades.sign, umbrella: S.upgrades.umbrella, followers: S.followers, kindness: kindness(), ice: S.supplies.ice, cookies: S.supplies.cookies };
-  const perHour = E.standTraffic(st.spot, S.daily.weather, hour, ctx) * (S.drink === "cocoa" ? (S.daily.weather === "rainy" ? 2.2 : 0.6) : 1);
+  // lemonade partners (friends.js): the friend brings their friends, half again as many customers
+  const partner = venture() && venture().kind === "lemonade" ? 1.5 : 1;
+  const perHour = E.standTraffic(st.spot, S.daily.weather, hour, ctx) * (S.drink === "cocoa" ? (S.daily.weather === "rainy" ? 2.2 : 0.6) : 1) * partner;
   st.acc += perHour * dt * (12 / E.DAY_SECONDS);
   if (st.acc >= 1 && cupsAvailable() > 0) {
     st.acc -= 1;
@@ -179,6 +181,7 @@ export function updateStand(dt) {
         const n = S.price + r.tip;
         earn(n, "lemonade"); st.sold++; st.earned += n; S.totals.cups++;
         if (r.cookie) { S.supplies.cookies--; earn(1, "lemonade"); st.earned += 1; }
+        ventureMade("lemonade", n + (r.cookie ? 1 : 0));
         sfx.coin(); pop("+$" + (n + (r.cookie ? 1 : 0)) + (r.tip ? " tip!" : r.cookie ? " 🍪" : ""), "gain");
         sticker("firstcup"); if (S.totals.cups >= 100) sticker("hundredcups");
         if (cupsAvailable() === 0) { toast("Sold out! Great job! 🎉", { icon: "🥤", say: true, key: "soldout" }); setTimeout(() => G.stand && closeStand(), 2500); }
