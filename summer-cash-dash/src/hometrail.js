@@ -103,7 +103,7 @@ export function initHomeTrail(scene, route) {
   home = makeTrail(scene, () => {
     const to = door();
     // not while a job has its own arrows out (the dog walk)
-    if (!(G.playing && S && S.daily && !G.ending && S.time >= LATE && !(G.job && G.job.trail) && Math.hypot(G.pos.x - to.x, G.pos.z - to.z) > 3)) return null;
+    if (!(G.playing && S && S.daily && !G.ending && !G.home && !(G.evening && G.evening.step !== "walk") && S.time >= LATE && !(G.job && G.job.trail) && Math.hypot(G.pos.x - to.x, G.pos.z - to.z) > 3)) return null;
     return { key: "home", pts: () => [{ x: G.pos.x, z: G.pos.z }, ...(route(G.pos, to) || [to])] };
   });
 }

@@ -225,9 +225,14 @@ export function partnerPlan(j, me, name) {
     const dirty = j.sides.filter((q) => q.dirt > 0);
     if (!dirty.length) return null;
     // keep the side they're on unless it's clean or the kid walked up to it (and there's another to do)
-    if (!me.side || me.side.dirt <= 0 || (far(me.side) < 1.3 && dirty.length > 1)) {
-      me.side = dirty.filter((q) => far(q) >= 1.3).sort((a, b) => far(b) - far(a))[0] || dirty[0]; me.t = 0;
+    // two helpers (a friend + your cousin) each take their own side: people are solid now (solid.js)
+    j.taken = j.taken || new Map();
+    const other = (q) => [...j.taken.entries()].some(([m, s]) => m !== me && s === q && s.dirt > 0);
+    if (!me.side || me.side.dirt <= 0 || other(me.side) || (far(me.side) < 1.3 && dirty.length > 1)) {
+      const mine = dirty.filter((q) => !other(q));
+      me.side = mine.filter((q) => far(q) >= 1.3).sort((a, b) => far(b) - far(a))[0] || mine[0] || dirty[0]; me.t = 0;
     }
+    j.taken.set(me, me.side);
     const side = me.side;
     return { x: side.x, z: side.z, face: { x: j.cx, z: j.cz }, hold: "bartend",
       work: (dt) => { me.t = (me.t || 0) + dt; if (me.t > 2.4) { me.t = 0; wipe(j, side, name); } } };
@@ -364,8 +369,11 @@ function setTuft(mesh, i, c) {
 function grabMower(j) {
   j.state = "mow"; j.grab.visible = false;
   const P = G.player;
-  if (P && P.play) P.play("push_start", 2.2, 2.2);
-  if (P && P.carry) P.carry({ idle: "push", walk: "pushing", speed: 1.6 });
+  // 2026-12-10 round 3 (user): "the head and shoulders lean forward inside the handlebars, arms extended; the mower needs
+  // to be on the hands only." Walk upright (the normal walk/idle) with just the arms from the push clip, held still on the
+  // bar; updateMower puts the mower's handlebar in the kid's hands.
+  // (frame 0 of the push clip puts the hands on the bar with the body upright: checked side-on in headless Edge, 2026-12-10)
+  if (P && P.carry) P.carry({ arms: "push", armsAt: 0 });
   G.lock = 0.9; sfx.tap();
   toast("Walk the mower over the tall grass, or tap 🌱 at a glowing spot to mow a whole row.", { icon: "🌱" });
 }
@@ -373,10 +381,37 @@ function mowRow(j, row) {
   G.auto = [{ x: row.sx, z: row.z }, { x: row.ex, z: row.z }];
   sfx.tap();
 }
+// The mower's handlebar grip in its own frame: the average of its highest points (measured once per job).
+function gripOf(obj) {
+  const ry = obj.rotation.y, px = obj.position.x, pz = obj.position.z;
+  obj.rotation.y = 0; obj.position.set(0, 0, 0); obj.updateMatrixWorld(true);
+  const v = new THREE.Vector3(), pts = [];
+  let top = -1e9;
+  obj.traverse((m) => {
+    if (!m.isMesh || !m.geometry.attributes.position) return;
+    const pa = m.geometry.attributes.position, step = Math.max(1, Math.floor(pa.count / 4000));
+    for (let i = 0; i < pa.count; i += step) { v.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld); pts.push(v.x, v.y, v.z); if (v.y > top) top = v.y; }
+  });
+  let x = 0, z = 0, n = 0;
+  for (let i = 0; i < pts.length; i += 3) if (pts[i + 1] > top * 0.93) { x += pts[i]; z += pts[i + 2]; n++; }
+  obj.rotation.y = ry; obj.position.set(px, 0, pz); obj.updateMatrixWorld(true);
+  return n ? { x: x / n, y: top, z: z / n } : null;
+}
+// Where the mower goes: its grip between the kid's hands (real bodies), else a step ahead (a stand-in).
+const _hl = new THREE.Vector3(), _hr = new THREE.Vector3();
+function mowerAt(j) {
+  const P = G.player, L = P && P.bone && P.bone("LeftHand"), R = P && P.bone && P.bone("RightHand");
+  if (j.grip === undefined) j.grip = gripOf(j.mower);
+  if (!L || !R || !j.grip) { const f = fwd(1.05); return { mx: f.x, mz: f.z, x: f.x, z: f.z }; }
+  L.getWorldPosition(_hl); R.getWorldPosition(_hr);
+  const hx = (_hl.x + _hr.x) / 2, hz = (_hl.z + _hr.z) / 2, c = Math.cos(G.yaw), s = Math.sin(G.yaw), g = j.grip;
+  const mx = hx - (g.x * c + g.z * s), mz = hz - (-g.x * s + g.z * c);
+  return { mx, mz, x: mx, z: mz };
+}
 function updateMower(j, dt) {
   if (j.state !== "mow" && j.state !== "park") return;
-  const f = fwd(1.05);
-  j.mower.position.set(f.x, 0, f.z); j.mower.rotation.y = G.yaw;
+  const f = mowerAt(j);
+  j.mower.position.set(f.mx, 0, f.mz); j.mower.rotation.y = G.yaw;
   if (j.state !== "mow") return;
   let cut = 0;
   j.cells.forEach((c, i) => {

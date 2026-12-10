@@ -13,7 +13,7 @@ export function playMini(kind, o = {}) {
   const W = 720, H = 440;
   const cv = h("canvas", { width: W, height: H, class: "minicv" });
   const info = h("div", { class: "minihint" }, game.hint);
-  const p = panel({ title: o.title || game.title, icon: o.icon, cls: "mini", wide: true, sayKey: "mini", sayText: (o.title || game.title) + ". " + game.hint, onClose: () => { Mini.active = false; running = false; } });
+  const p = panel({ title: o.title || game.title, icon: o.icon, cls: "mini", wide: true, sayKey: "mini", sayText: (o.title || game.title) + ". " + game.hint, onClose: () => { Mini.active = false; running = false; o.onEnd && o.onEnd(); } });
   p.body.append(info, h("div", { class: "minibox" }, cv));
   Mini.active = true;
   const g = cv.getContext("2d");

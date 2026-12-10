@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { emojiSprite, emojiTexture } from "./world.js";
 import { pick } from "./util.js";
 import { Body, bodyModel, heroDef, ADULTS, YOUNG } from "./bodies.js";
+import { G as G3 } from "./ctx.js";
 
 export const SKINS = [0xffdbac, 0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0x5c3a1e];
 export const HAIRS = [0x2b1b0e, 0x4a2c17, 0x7b4a1e, 0xc68b3e, 0xe8c07a, 0x1a1a1a, 0x9b9b9b];
@@ -40,17 +41,37 @@ const part = (geo, color, sx, sy, sz, x, y, z) => { const m = new THREE.Mesh(geo
 // a grown-up otherwise, the same one every time for the same o.seed. If that body has loaded the actor is built
 // from it; if not, a stand-in figure is made now and swapped for the body when it arrives (upgradeActors).
 const pending = [];
+// 2026-12-10 (user): "every interaction with the characters unique: no 2 of the same characters on the map at the same
+// time." A picked body (no o.body) is never one somebody on the map is already wearing: the player (kid_f and the
+// townsfolk kid_f_t are the same person), the cousin, friends, neighbours, shopkeepers, walkers, customers. Bodies
+// some scene always shows (the flea-market sellers) are never handed out at random either.
+// o.unique: if every body is taken, return null (the caller does without, or frees one: npcs.js) instead of a twin.
+export const RESERVED = new Set(["cowboy_m2_t", "cowgirl_f_t", "biker_m_t", "chef_m_t", "accountant_f_t"]);   // npcs.js FLEA_BODY + the shopkeepers' (KEEPER_BODY)
+export const baseBody = (id) => (id ? String(id).replace(/_t$/, "") : id);
+export function bodiesInUse() {
+  const s = new Set(), sc = G3.scene;
+  // (hidden ones count too: your cousin before she arrives, the flea sellers on a weekday)
+  if (sc) for (const c of sc.children) { const b = c.userData && c.userData.bodyId; if (b) s.add(baseBody(b)); }
+  return s;
+}
+export function freeBodies(kid) {
+  const used = bodiesInUse(), ok = (b) => !used.has(baseBody(b)) && !RESERVED.has(b);
+  const mine = (kid ? YOUNG : ADULTS).filter(ok);
+  return mine.length || !kid ? mine : ADULTS.filter(ok);   // no kid body free: a grown-up instead
+}
 export function makeActor(o = {}) {
-  const pool = o.kid ? YOUNG : ADULTS;
   let id = o.body;
   if (!id) {
-    if (o.seed) { let hsh = 7; for (const ch of o.seed) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0; id = pool[hsh % pool.length]; }
+    const pool = freeBodies(o.kid);
+    if (!pool.length) { if (o.unique) return null; id = pick(o.kid ? YOUNG : ADULTS); }
+    else if (o.seed) { let hsh = 7; for (const ch of o.seed) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0; id = pool[hsh % pool.length]; }
     else id = pick(pool);
   }
   const M = bodyModel(id), def = heroDef(id);
-  if (M && def) return makeHero(def, M);
-  const a = makeToy(o);
-  if (def) pending.push({ a, id });
+  let a;
+  if (M && def) a = makeHero(def, M);
+  else { a = makeToy(o); if (def) pending.push({ a, id }); }
+  a.root.userData.bodyId = id; a.root.userData.person = true;
   return a;
 }
 // A body has loaded: every stand-in waiting for it becomes the real thing, in place (same root, position, facing).
@@ -176,6 +197,7 @@ export function makeDog(color = 0xc68642, scale = 1) {
   for (const x of [-0.14, 0.14]) for (const z of [-0.28, 0.28]) { const l = part(G.box, color, 0.1, 0.34, 0.1, x, 0.17, z); b.add(l); legs.push(l); }
   const tail = part(G.box, color, 0.07, 0.07, 0.32, 0, 0.72, -0.52); tail.rotation.x = 0.6; b.add(tail);
   root.add(shadow());
+  root.userData.person = true; root.userData.r = 0.45 * scale;   // solid to people and cars (solid.js)
   let ph = Math.random() * 6;
   return {
     root, update(dt, speed = 0) {

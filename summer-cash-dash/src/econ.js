@@ -5,7 +5,7 @@ import { rand, randInt, pick, weighted, clamp } from "./util.js";
 
 export const DAY_START = 8, DAY_END = 20;      // 8 am to 8 pm
 export const DAY_SECONDS = 300;                // real seconds for a whole day (25 s per game hour)
-export const SUMMER_DAYS = 14;
+export const SUMMER_DAYS = 30;   // 2026-12-10 round 3 (user): a full summer break, 30 days in weeks (was 14)
 export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 export const weekday = (day) => WEEKDAYS[(day - 1) % 7];
 export const isWeekend = (day) => (day - 1) % 7 >= 5;
@@ -304,7 +304,8 @@ export const FRIENDS = [
   { id: "maya", name: "Maya", body: "kid_f_t", icon: "👧", likes: "lemonade" },
   { id: "leo", name: "Leo", body: "kid_m_t", icon: "👦", likes: "cars" },
   { id: "jada", name: "Jada", body: "teen_f_t", icon: "👩", likes: "videos" },
-  { id: "marcus", name: "Marcus", body: "teen_m_t", icon: "🧑", likes: "yard sales" }
+  { id: "marcus", name: "Marcus", body: "teen_m_t", icon: "🧑", likes: "yard sales" },
+  { id: "zoe", name: "Zoe", body: "kid_f3_t", icon: "👧", likes: "videos" }   // 2026-12-10
 ];
 export const HANGOUTS = [
   { x: -1, z: -34, where: "the park" }, { x: 39, z: -25.5, where: "the pool" },   // clear of the park + pool lemonade spots' markers { x: 49.5, z: 31.5, where: "the skate ramp" },
@@ -342,5 +343,11 @@ export const STICKERS = {
   online: { icon: "💻", name: "Sold something online" },
   invest: { icon: "🌱", name: "First investment" },
   dca: { icon: "📅", name: "Auto-invest is on" },
-  treeclimb: { icon: "🌳", name: "Climbed to the treehouse" }
+  treeclimb: { icon: "🌳", name: "Climbed to the treehouse" },
+  // 2026-12-10 round 3
+  borrow: { icon: "💵", name: "Borrowed from your cousin" },
+  chores: { icon: "🧹", name: "Did your chores" },
+  swim: { icon: "🏊", name: "Pool day" },
+  dance: { icon: "💃", name: "Family dance party" },
+  sickday: { icon: "🤒", name: "Rested on a sick day" }
 };

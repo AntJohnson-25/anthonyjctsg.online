@@ -7,6 +7,7 @@ import { panel, h, btn, toast, pop } from "../ui.js";
 import { playRhythm } from "../minigames.js";
 import { G } from "../ctx.js";
 import { speak } from "../audio.js";
+import { phoneInHand, makeTripod } from "../props.js";
 
 const SPOT_FOR = { dance: "fountain", pets: "shelter", skate: "skate", unbox: "home", lemonade: "stand" };
 
@@ -46,6 +47,37 @@ export function canFilmHere(id) {
   return near === SPOT_FOR[id];
 }
 
+// 2026-12-10 round 3 (user): "cellphone not visible when recording with a friend, make sure it's visible for the character
+// alone as well." With a buddy (your partner or your cousin) close by: you hold the phone up and film them dancing.
+// Alone: your phone goes on a little tripod in front of you and you dance for it.
+export const DANCES = ["dance_hh", "dance_robot", "dance_wave", "dance_house", "dance_hiphop"];
+const pickDance = () => DANCES[Math.floor(Math.random() * DANCES.length)];
+export function startFilmScene() {
+  stopFilmScene();
+  const kid = G.player; if (!kid || G.driving) return;
+  const buddy = (G.cousinNear && G.cousinNear()) || (G.partnerNear && G.partnerNear()) || null;
+  if (buddy) {
+    G.filming = { buddy, dance: pickDance() };
+    phoneInHand(kid, true, "film");
+    G.pose = "device"; G.poseEnd = stopFilmScene;
+  } else {
+    const tp = makeTripod();
+    const k = 2.2;
+    tp.position.set(G.pos.x + Math.sin(G.yaw) * k, G.home ? G.home.y : 0, G.pos.z + Math.cos(G.yaw) * k);
+    tp.rotation.y = G.yaw + Math.PI;   // the lens looks back at the kid
+    G.scene.add(tp);
+    G.filming = { tripod: tp, dance: pickDance() };
+    G.pose = G.filming.dance; G.poseEnd = stopFilmScene;
+  }
+}
+export function stopFilmScene() {
+  const f = G.filming; if (!f) return;
+  G.filming = null;
+  if (f.tripod) G.scene.remove(f.tripod);
+  if (G.player) phoneInHand(G.player, false);
+  if (G.poseEnd === stopFilmScene) { G.pose = null; G.poseEnd = null; }
+}
+
 export function film(topic) {
   if (S.videosToday.length >= E.VIDEOS_PER_DAY) { toast("That's enough videos for today! Try again tomorrow. 🌙", { icon: "📱", say: true, key: "enoughvids" }); return; }
   let rare = false;
@@ -54,8 +86,9 @@ export function film(topic) {
     rare = S.backpack.some((it) => E.itemDef(it.id).rare);
   }
   const T = E.TOPICS[topic];
+  startFilmScene();
   playRhythm(T.icon, {
-    title: "Filming: " + T.name, icon: "🎬", doneLabel: "Post it!", doneIcon: "📤",
+    title: "Filming: " + T.name, icon: "🎬", doneLabel: "Post it!", doneIcon: "📤", onEnd: stopFilmScene,
     onDone: (stars) => {
       S.videosToday.push({ topic, stars, rare });
       S.totals.videos++;

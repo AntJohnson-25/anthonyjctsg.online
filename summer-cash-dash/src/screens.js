@@ -217,7 +217,8 @@ export function recap(done) {
   const p = panel({ title: "Day " + r.day + " is done!", icon: "🌙", noClose: true, wide: true, sayKey: "recap", sayText: `Day ${r.day} is done! You earned $${r.totalEarned} today.` });
   const LBL = { jobs: ["🧽", "Odd jobs"], lemonade: ["🍋", "Lemonade"], flips: ["🏷️", "Flips"], sponsor: ["🤝", "Sponsors"], gift: ["💝", "Gifts"], shine: ["📱", "ShineCam"], invest: ["🌱", "Sold investments"] };
   const SL = { supplies: ["🍋", "Supplies"], upgrades: ["⭐", "Upgrades"], flips: ["🏷️", "Yard-sale buys"], fixing: ["🔧", "Fixing"], treats: ["🍦", "Treats"],
-    chipin: ["🤝", "Chipped in (business)"], invest: ["🌱", "Invested"], partner: ["🤝", (r.partner ? r.partner.name + "'s" : "Partner's") + " share"] };
+    chipin: ["🤝", "Chipped in (business)"], invest: ["🌱", "Invested"], partner: ["🤝", (r.partner ? r.partner.name + "'s" : "Partner's") + " share"], cousin: ["👧", (r.cousin ? r.cousin.name + "'s" : "Cousin's") + " half"] };
+  LBL.chores = ["🧹", "Chores for Mom"];
   const b = p.body;
   const rows = h("div", { class: "recap" });
   for (const k in r.earned) if (r.earned[k]) rows.append(h("div", { class: "rr" }, h("span", null, LBL[k] ? LBL[k][0] + " " + LBL[k][1] : k), h("span", { class: "plus" }, "+$" + r.earned[k])));
@@ -234,6 +235,13 @@ export function recap(done) {
       P.kind === "shine" ? h("div", null, h("b", null, P.ventureName + " with " + P.name), h("p", null, "Your videos reached " + P.name + "'s fans too!"))
         : h("div", null, h("b", null, P.ventureName + " with " + P.name), h("p", null, "The business made ", coin(P.made, true), ". You keep ", h("b", null, P.mine + "%"), " and ", P.name, " gets ", coin(P.share, true), "."))));
     if (P.kind !== "shine") tip("split", "Partners split the money the way they agreed. A fair deal means your friend will want to team up again!");
+  }
+  // round 3: working with your cousin, split 50/50
+  if (r.cousin) {
+    const C = r.cousin;
+    b.append(h("div", { class: "venture on" }, h("div", { class: "vi" }, "👧"),
+      h("div", null, h("b", null, "Teamwork with " + C.name), h("p", null, "You two made ", coin(C.made, true), " together. Split 50/50, ", C.name, " gets ", coin(C.share, true), "."))));
+    tip("cousinsplit", "Working together, you split the money evenly. Half each is fair when you both do the work!");
   }
   b.append(btn("Next", () => { p.close(true); splitScreen(r, done); }, { icon: "➡️", cls: "go" }));
   if (r.profit > 0) sfx.yay();
@@ -277,13 +285,43 @@ function overnight(done) {
   b.append(btn("Wake up!", () => {
     p.close(true);
     const summerOver = nextDay();
-    if (summerOver) summerReport(() => { startDay(); done(); });
-    else { startDay(); done(); }
+    const go = () => { if (summerOver) summerReport(() => { startDay(); done(); }); else { startDay(); done(); } };
+    if (S.pendingWeek) { const w = S.pendingWeek; S.pendingWeek = null; weekReport(w, go); } else go();
   }, { icon: "☀️", cls: "go" }));
+}
+// 2026-12-10 round 3 (user): "each week is a month and we get a weekly production report." What your businesses made this
+// week, and how it compares with last week (an arrow per line).
+export function weekReport(w, done) {
+  const prev = S.weeks[S.weeks.indexOf(w) - 1] || null;
+  const p = panel({ title: "Week " + w.week + " production report", icon: "📊", noClose: true, wide: true, sayKey: "weekly",
+    sayText: `Week ${w.week} is in the books! You earned $${w.earned} this week.` });
+  const arrow = (k) => !prev ? "" : w[k] > prev[k] ? " ⬆️" : w[k] < prev[k] ? " ⬇️" : " ➡️";
+  const row = (icon, name, k, money) => h("div", { class: "rr" }, h("span", null, icon + " " + name), h("b", null, (money ? "$" : "") + w[k] + arrow(k)));
+  p.body.append(h("p", { class: "center" }, `Days ${w.from} to ${w.to}` + (prev ? " (arrows: compared with last week)" : "")),
+    h("div", { class: "recap" },
+      row("💰", "Earned", "earned", true),
+      row("🥤", "Cups of lemonade", "cups"),
+      row("🧽", "Jobs done", "jobs"),
+      row("🧹", "Chores at home", "chores"),
+      row("🏷️", "Yard-sale flips", "flips"),
+      row("📱", "Videos posted", "videos"),
+      row("🐷", "Put in savings", "saved", true),
+      row("🌱", "Interest earned", "interest", true),
+      row("💝", "Given", "given", true)),
+    h("div", { class: "rtotal" }, "Piggy bank now: ", coin(w.piggy, true)));
+  // a loan from your cousin: this week's interest (the intro to interest)
+  if (w.loanInterest) p.body.append(h("div", { class: "venture on" }, h("div", { class: "vi" }, "💵"),
+    h("div", null, h("b", null, "Interest on your loan: +$" + w.loanInterest), h("p", null, "You owe your cousin ", coin(w.loanOwed, true), " now. Pay it back soon so it stops growing!"))));
+  const best = [["cups", "Lemonade was your big seller!"], ["jobs", "Odd jobs paid the most bills!"], ["flips", "You're a flipping pro!"], ["videos", "ShineCam star of the week!"]]
+    .sort((a, b) => (w[b[0]] || 0) - (w[a[0]] || 0))[0];
+  if (w.earned > 0) p.body.append(h("p", { class: "say center" }, "⭐ " + best[1]));
+  tip("weekly", "Businesses look at their numbers every month to see what's working. Do more of what earns the most!");
+  p.body.append(btn("Next", () => { p.close(true); done(); }, { icon: "➡️", cls: "go" }));
 }
 export function summerReport(done) {
   const t = S.totals;
-  const stars = [t.earned >= 300, t.saved >= 100, t.given >= 20, S.dreamsOwned.length > 0, S.followers >= 100].filter(Boolean).length;
+  // (the bars doubled with the 30-day summer, 2026-12-10)
+  const stars = [t.earned >= 600, t.saved >= 200, t.given >= 40, S.dreamsOwned.length > 0, S.followers >= 150].filter(Boolean).length;
   confetti(100); sfx.yay();
   const p = panel({ title: "Summer Report", icon: "🏖️", noClose: true, wide: true, sayKey: "report", sayText: `Summer break is over! You earned $${t.earned}, saved $${t.saved}, and gave $${t.given}. You got ${stars} stars!` });
   p.body.append(h("div", { class: "stars big center" }, "⭐".repeat(stars) + "☆".repeat(5 - stars)),

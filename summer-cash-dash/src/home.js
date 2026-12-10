@@ -31,7 +31,7 @@ const SIDES = { front: [0, 1], back: [0, -1], left: [-1, 0], right: [1, 0] };
 const WHITE = 0xffffff, TRIM = 0xf8f9fa;
 
 export const HOME = { built: false, GF, UF };
-let root, hs, ry = 0, cs = 1, sn = 0, groundIn, upperIn, roof, cover, bedSex = null, bedName = null;
+let root, hs, ry = 0, cs = 1, sn = 0, groundIn, upperIn, roof, cover, cover2 = null, bedSex = null, bedName = null;
 const band = {};                                     // band[side][GL|GH|UL|UH] = THREE.Group
 let solidsG = [], solidsU = [];
 const parents = {};
@@ -438,17 +438,20 @@ const THEME = {
     posters: [["back", 1.5, "rocket"], ["back", -1.4, "dino"], ["front", 1.2, "soccer"]], banner: ["#3a86ff", "#2ec4b6", "#ffbe0b", "#e63946"] }
 };
 const BED = { u0: 2.05, u1: IU, v0: -0.15, v1: 1.35, top: UF + 0.62 };   // the bed's footprint + mattress top; the pillow end at u1
+const BUNK = { y: UF + 1.5, top: UF + 1.86, post: 2.3, quilt: 0xc8b6ff };      // the top bunk (round 3)
 function clearUpper() {
   for (const side in band) for (const key of ["UL", "UH"]) { const grp = band[side][key]; for (const c of [...grp.children]) { grp.remove(c); disposeTree(c); } }
   if (upperIn) { root.remove(upperIn); disposeTree(upperIn); upperIn = null; }
 }
 function disposeTree(o) { o.traverse((m) => { if (m.isMesh) { if (m.geometry && !Object.values(HG).includes(m.geometry)) m.geometry.dispose(); const mm = m.material; if (mm && mm.map) mm.map.dispose(); } }); }
 // (Re)build the upstairs for this kid: a girl's or a boy's room, their name in bunting over the bed.
-export function setBedroom(sex, name) {
+// bunk (round 3): the cousin is staying, so the bed is a bunk bed (the cousin sleeps up top). The girl's canopy goes.
+let bedBunk = false;
+export function setBedroom(sex, name, bunk = bedBunk) {
   if (!HOME.built) return;
   sex = sex === "m" ? "m" : "f";
-  if (sex === bedSex && name === bedName) return;
-  bedSex = sex; bedName = name;
+  if (sex === bedSex && name === bedName && !!bunk === bedBunk) return;
+  bedSex = sex; bedName = name; bedBunk = !!bunk;
   clearUpper();
   const T = THEME[sex], g = new THREE.Group(), B = new Batch(), solids = [];
   const box = (u0, u1, v0, v1) => solids.push({ u0, u1, v0, v1 });
@@ -497,12 +500,37 @@ export function setBedroom(sex, name) {
     B.add(HG.softer, BED.u1 - 0.42, UF + 0.6, cv + 0.33, 0.36, 0.16, 0.56, 0xffffff, 0, 0, 0.15);
     if (sex === "f") { B.add(HG.ball, BED.u1 - 0.62, UF + 0.78, cv, 0.13, 0.12, 0.05, 0xff8fc8, Math.PI / 2 + 0.3, 0, 0); }   // a little heart cushion
     else B.add(HG.ball, BED.u1 - 0.62, UF + 0.76, cv, 0.12, 0.12, 0.12, 0xffffff);                   // a soccer-ball cushion
+    if (bunk) {   // 2026-12-10 round 3 (user): "the cousins should have a bunk bed"
+      B.as(SURF.wood);
+      for (const uu of [BED.u0 + 0.06, BED.u1 - 0.06]) for (const vv of [BED.v0 + 0.02, BED.v1 - 0.02]) B.add(HG.cyl, uu, UF, vv, 0.055, BUNK.post, 0.055, T.wood2);
+      B.add(HG.soft, cu, BUNK.y, cv, L, 0.18, W + 0.08, T.wood);                                       // upper frame
+      B.as(SURF.paint);
+      B.add(HG.soft, cu, BUNK.y + 0.14, cv, L - 0.12, 0.2, W - 0.04, T.sheet);                           // upper mattress
+      B.add(HG.softer, cu - 0.32, BUNK.top - 0.02, cv, L - 0.7, 0.08, W + 0.06, BUNK.quilt);             // the cousin's quilt
+      for (let k = 0; k < 4; k++) B.add(GEO.box, cu - 0.9 + k * 0.42, BUNK.top + 0.055, cv, 0.08, 0.008, W + 0.02, 0xffffff);
+      B.add(HG.softer, BED.u1 - 0.42, BUNK.top, cv - 0.3, 0.36, 0.16, 0.56, 0xffffff, 0, 0, 0.15);
+      B.add(HG.softer, BED.u1 - 0.42, BUNK.top, cv + 0.3, 0.36, 0.16, 0.56, 0xffffff, 0, 0, 0.15);
+      B.as(SURF.wood);
+      for (const vv of [BED.v0 + 0.02, BED.v1 - 0.02]) B.add(GEO.box, cu + 0.25, BUNK.top + 0.12, vv, L - 0.9, 0.08, 0.05, T.wood2);   // guard rails
+      // the ladder up the foot end
+      for (const vv of [cv - 0.26, cv + 0.26]) B.add(HG.cyl, BED.u0 - 0.04, UF, vv, 0.03, BUNK.post - 0.2, 0.03, T.wood2);
+      for (let k = 1; k <= 5; k++) B.add(HG.cyl, BED.u0 - 0.04, UF + k * 0.34, cv - 0.26, 0.022, 0.52, 0.022, T.wood, 0, Math.PI / 2, 0);
+    }
     box(BED.u0, BED.u1, BED.v0, BED.v1);
     // the cover over a lying kid (hidden until you lie down)
+    // 2026-12-10 round 3 (user): "the blanket should cover the character, not semi-glitched with the clothes showing
+    // through." The quilt is a full mound now (0.62 tall, the bed's full width, feet to shoulders), well over a lying body.
     const cb = new Batch(); cb.as(SURF.paint);
-    cb.add(HG.softer, cu - 0.2, BED.top - 0.04, cv + 0.02, L - 0.95, 0.3, W - 0.08, T.quilt);
-    cb.add(GEO.box, BED.u0 + 0.6, BED.top + 0.255, cv + 0.02, 0.06, 0.01, W - 0.12, T.quilt2);
+    const qL = L - 0.58, qu = BED.u0 + 0.06 + qL / 2;   // feet to the neck (the head sits at u1-0.32)
+    cb.add(HG.softer, qu, BED.top - 0.06, cv, qL, 0.62, W + 0.04, T.quilt);
+    cb.add(HG.soft, BED.u0 + 0.06 + qL - 0.12, BED.top + 0.36, cv, 0.24, 0.24, W + 0.06, T.quilt2);   // the turned-down top
     cover = cb.build(vcMat()); cover.visible = false; g.add(cover);
+    if (bunk) {   // the same for the cousin up top
+      const cb2 = new Batch(); cb2.as(SURF.paint);
+      cb2.add(HG.softer, qu, BUNK.top - 0.06, cv, qL, 0.62, W + 0.04, BUNK.quilt);
+      cb2.add(HG.soft, BED.u0 + 0.06 + qL - 0.12, BUNK.top + 0.36, cv, 0.24, 0.24, W + 0.06, 0xffffff);
+      cover2 = cb2.build(vcMat()); cover2.visible = false; g.add(cover2);
+    } else cover2 = null;
   }
   // ---- nightstand + lamp + alarm clock (beside the pillows, back side)
   {
@@ -610,10 +638,12 @@ export function setBedroom(sex, name) {
       const bb = bandBatch("left", "UH"); bb.as(SURF.paint);
       for (const s of [-1, 1]) bb.add(HG.ball, -IU + 0.02, y, a + s * 0.07, 0.01, 0.08, 0.07, c);
     }
-    // a canopy crown over the headboard with two sheer drapes
-    const cbb = bandBatch("right", "UH"); cbb.as(SURF.paint);
-    cbb.add(HG.disc, IU - 0.12, UF + 2.0 - 0.1, 0.6, 0.22, 0.08, 0.32, 0xffffff);
-    for (const s of [-1, 1]) for (let k = 0; k < 3; k++) cbb.add(HG.soft, IU - 0.2 - k * 0.08, UF + 0.8, 0.6 + s * (0.5 + k * 0.1), 0.06, 1.15, 0.22, k % 2 ? 0xffd1e8 : 0xffe6f2);
+    // a canopy crown over the headboard with two sheer drapes (not with the bunk bed: it'd hang through the top bunk)
+    if (!bunk) {
+      const cbb = bandBatch("right", "UH"); cbb.as(SURF.paint);
+      cbb.add(HG.disc, IU - 0.12, UF + 2.0 - 0.1, 0.6, 0.22, 0.08, 0.32, 0xffffff);
+      for (const s of [-1, 1]) for (let k = 0; k < 3; k++) cbb.add(HG.soft, IU - 0.2 - k * 0.08, UF + 0.8, 0.6 + s * (0.5 + k * 0.1), 0.06, 1.15, 0.22, k % 2 ? 0xffd1e8 : 0xffe6f2);
+    }
   } else {
     // a basketball hoop on the back wall + glow-in-the-dark stars on the right wall
     const hb = bandBatch("back", "UH"); hb.as(SURF.paint);
@@ -847,6 +877,7 @@ export function updateParents(G, dt) {
   if (!parents.mom) return;
   for (const k in parents) {
     const a = parents[k], s = a.home;
+    if (a.scripted) { a.update(dt, 0); continue; }   // the evening (evening.js) has them at the table / dancing
     const near = G.home && G.home.zone === "g" && Math.hypot(a.root.position.x - G.pos.x, a.root.position.z - G.pos.z) < 2.3;
     // Mom stops cooking and turns round to you; Dad stays sitting and looks over
     let want = yawW(s.yaw);
@@ -899,4 +930,33 @@ export function homeSpots(G, acts) {
     add("hbook", 0.55, -2.5, "📚", "Read a money book", acts.book, 0.8);
   }
   return L;
+}
+
+// ---------------------------------------------------------------- the evening (evening.js): placing people round the house
+// the four chairs round the kitchen table (house frame), each facing the table
+export const SEATS = [0, 1, 2, 3].map((k) => { const a = k * Math.PI / 2 + Math.PI / 4; return { u: 1.6 + Math.sin(a) * 0.82, v: -1.1 + Math.cos(a) * 0.82, yaw: a + Math.PI }; });
+export const houseYaw = yawW;
+export const houseGroup = () => (root ? root.parent : null);
+export const familyParents = () => parents;
+// Put an actor at a spot in the house (house frame), standing (or seated: y a touch up), upright.
+export function placeActor(a, u, v, yawH, y = GF) {
+  const w = toW(u, v); a.root.position.set(w.x, y, w.z); a.root.rotation.y = yawW(yawH);
+  if (a.body) a.body.rotation.x = 0;
+}
+export const seatActor = (a, k) => { const s = SEATS[k]; placeActor(a, s.u, s.v, s.yaw, GF + 0.06); };
+// Lay an actor flat in the top bunk (the cousin at bedtime), like lieDown does for the kid.
+export function layTopBunk(a) {
+  const hgt = a.height || 1.8, cv = (BED.v0 + BED.v1) / 2, headU = BED.u1 - 0.32, feetU = headU - hgt * 0.94, w = toW(feetU, cv);
+  a.root.position.set(w.x, BUNK.top + 0.11, w.z); a.root.rotation.y = yawW(Math.atan2(1, 0)) + Math.PI;
+  if (a.body) a.body.rotation.x = -Math.PI / 2;
+  if (cover2) cover2.visible = true;
+}
+export function upTopBunk(a) { if (a && a.body) a.body.rotation.x = 0; if (cover2) cover2.visible = false; }
+// Put the parents back where they spend the day (Mom at the stove, Dad on the sofa).
+export function parentsHome() {
+  for (const k in parents) {
+    const a = parents[k], s = a.home, w = toW(s.u, s.v);
+    a.scripted = false; a.root.position.set(w.x, s.y !== undefined ? s.y : GF, w.z); a.root.rotation.y = yawW(s.yaw);
+    a.holding = undefined;
+  }
 }

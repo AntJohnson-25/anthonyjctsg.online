@@ -1,7 +1,8 @@
 // Townspeople: sidewalk walkers, neighbours at their houses, shopkeepers, lemonade customers, the shelter dogs,
 // your puppy and the ice-cream truck. All far-away people are hidden to keep cheap tablets smooth.
 import * as THREE from "three";
-import { makeActor, makeDog, SKINS, HAIRS, SHIRTS, PANTS } from "./actors.js";
+import { makeActor, makeDog, SKINS, HAIRS, SHIRTS, PANTS, bodiesInUse, freeBodies, baseBody } from "./actors.js";
+import { avoid, addVehicles, clearAhead } from "./solid.js";
 import { Batch, GEO, vcMat } from "./batch.js";
 import { ROADS, HOUSES, NEIGHBORS, house } from "./town.js";
 import { G } from "./ctx.js";
@@ -41,12 +42,7 @@ function neighbors(n) {
 
 export function initNpcs() {
   // walkers
-  for (let k = 0; k < 8; k++) {
-    const a = makeActor({ kid: k % 3 === 0 });
-    const n = pick(nodes);
-    place(a, n.x, n.z, 0);
-    npcs.walkers.push({ a, from: n, to: pick(neighbors(n)), speed: rand(1.1, 1.6), wait: rand(0, 3) });
-  }
+  for (let k = 0; k < WALKERS; k++) addWalker(k % 3 === 0, pick(nodes));
   // grandma Lou: always home
   const gm = house("grandma");
   npcs.grandma = place(makeActor({ body: "elder_f_t", skin: SKINS[1], hair: 0xdddddd, shirt: 0x9d4edd, pants: 0x495057, style: "puffs" }), gm.fx + 1.6, gm.fz, gm.face === "n" ? Math.PI : 0);
@@ -64,8 +60,32 @@ export function initNpcs() {
   }
   // ice-cream truck
   npcs.truck = makeTruck();
+  addVehicles((box) => { const T = npcs.truck; if (T) box(T.x, T.z, T.root.rotation.y, (T.len || 4.6) + 0.2, 2.4, T.root); });
 }
 
+// Sidewalk walkers: only in bodies nobody else on the map is wearing (actors.js). With none free there are fewer
+// walkers; updateNpcs tops them back up as bodies free up.
+const WALKERS = 8;
+function addWalker(kid, n) {
+  const a = makeActor({ kid, unique: true });
+  if (!a) return false;
+  place(a, n.x, n.z, 0);
+  npcs.walkers.push({ a, from: n, to: pick(neighbors(n)), speed: rand(1.1, 1.6), wait: rand(0, 3) });
+  return true;
+}
+// Someone needs a body that a walker is wearing (a neighbour out front, a customer): the walker heads off (the one
+// farthest from you, out of sight). Returns true if one went.
+function sendWalkerHome(base, minD = 0) {
+  let best = -1, bd = -1;
+  npcs.walkers.forEach((w, i) => {
+    if (base && baseBody(w.a.root.userData.bodyId) !== base) return;
+    const d = Math.hypot(w.a.root.position.x - G.pos.x, w.a.root.position.z - G.pos.z);
+    if (d >= minD && d > bd) { bd = d; best = i; }
+  });
+  if (best < 0) return false;
+  removeActor(npcs.walkers[best].a); npcs.walkers.splice(best, 1);
+  return true;
+}
 // Neighbours standing out front for today's yard sales and jobs.
 export function setHosts(daily) {
   for (const id in npcs.hosts) { G.scene.remove(npcs.hosts[id].root); const i = all.indexOf(npcs.hosts[id]); if (i >= 0) all.splice(i, 1); }
@@ -75,8 +95,11 @@ export function setHosts(daily) {
     const h = house(id), s = h.face === "n" ? -1 : 1;
     const sale = !!daily.sales[id];
     const x = sale ? h.sx : h.fx + 1.6, z = sale ? h.sz - s * 1.1 : h.fz;
-    // a neighbour is never wearing Grandma's or a shopkeeper's body
-    npcs.hosts[id] = place(seeded(h.name, { body: neighbourBody(h.name) }), x, z, h.face === "n" ? Math.PI : 0);
+    // a neighbour is never wearing Grandma's or a shopkeeper's body, or anybody else's on the map (2026-12-10)
+    let body = neighbourBody(h.name);
+    if (bodiesInUse().has(baseBody(body))) sendWalkerHome(baseBody(body));
+    if (bodiesInUse().has(baseBody(body))) { const sx = nameSex(h.name), free = freeBodies(false).filter((b) => !sx || TOWN[b].sex === sx); if (free.length) body = free[0]; }
+    npcs.hosts[id] = place(seeded(h.name, { body }), x, z, h.face === "n" ? Math.PI : 0);
   }
 }
 // 2026-12-10 (user): "I did a job for a woman and it said get paid by Mr. X." The body used to be any grown-up picked
@@ -115,7 +138,11 @@ export function showFleaSellers(on) { for (const a of npcs.flea) a.root.visible 
 export function spawnCustomer(counter, decide) {
   const side = Math.random() < 0.5 ? -1 : 1;
   const sx = counter.x + side * rand(7, 11), sz = counter.z + counter.dir * 2.2;
-  const a = makeActor({ kid: Math.random() < 0.35 });
+  // never a twin of someone on the map: no body free = a walker far away heads home to free one; still none = no customer
+  const kid = Math.random() < 0.35;
+  let a = makeActor({ kid, unique: true });
+  if (!a && sendWalkerHome(null, 25)) a = makeActor({ kid, unique: true });
+  if (!a) return false;
   place(a, sx, sz, 0);
   npcs.customers.push({ a, state: "in", tx: counter.x + rand(-0.6, 0.6), tz: counter.z + counter.dir * 1.25, ex: counter.x - side * rand(10, 14), counter, decide, t: 0 });
 }
@@ -204,6 +231,7 @@ export function updateNpcs(dt) {
     const dx = w.to.x - w.a.root.position.x, dz = w.to.z - w.a.root.position.z, d = Math.hypot(dx, dz);
     if (d < 0.2) { const opts = neighbors(w.to).filter((n) => n !== w.from); w.from = w.to; w.to = pick(opts.length ? opts : neighbors(w.to)); if (Math.random() < 0.2) w.wait = rand(1, 3); continue; }
     w.a.root.position.x += dx / d * w.speed * dt; w.a.root.position.z += dz / d * w.speed * dt;
+    avoid(w.a.root.position, 0.35, w.a.root);   // round people, carts, the truck
     w.a.root.rotation.y = Math.atan2(dx, dz);
     w.a.update(dt, w.speed);
     if (!w.waved && Math.hypot(px - w.a.root.position.x, pz - w.a.root.position.z) < 3) { w.waved = true; w.a.emote(pick(["👋", "😊", "🙂"]), 1.6); }
@@ -230,7 +258,16 @@ export function updateNpcs(dt) {
           c.state = "drink"; c.a.root.rotation.y = Math.atan2(c.counter.x - p.x, c.counter.z - p.z) + c.turn;
           c.drinkT = c.a.play("drink_stand") || 0;
         } else { removeActor(c.a); npcs.customers.splice(i, 1); continue; }
-      } else { p.x += dx / d * sp * dt; p.z += dz / d * sp * dt; c.a.root.rotation.y = Math.atan2(dx, dz); }
+      } else {
+        const ox = p.x, oz = p.z;
+        p.x += dx / d * sp * dt; p.z += dz / d * sp * dt;
+        avoid(p, 0.35, c.a.root);   // round the truck, carts, other customers (2026-12-10)
+        c.a.root.rotation.y = Math.atan2(dx, dz);
+        // boxed in (someone's standing on their spot): close enough after a moment
+        c.stuck = Math.hypot(p.x - ox, p.z - oz) < sp * dt * 0.3 ? (c.stuck || 0) + dt : 0;
+        if (c.stuck > 1.2 && d < 1.6) { p.x = ox; p.z = oz; if (c.state === "in") { c.tx = p.x; c.tz = p.z; } else if (c.state === "step") { c.sx = p.x; c.sz = p.z; } else c.t = 99; }
+        if (c.state === "out" && c.t > 30) { removeActor(c.a); npcs.customers.splice(i, 1); continue; }
+      }
       c.a.update(dt, d < 0.15 ? 0 : sp);
     } else if (c.state === "wait") {
       c.a.update(dt, 0);
@@ -260,7 +297,7 @@ export function updateNpcs(dt) {
     if (o.wait > 0) { o.wait -= dt; o.d.update(dt, 0); continue; }
     const dx = o.tx - p.x, dz = o.tz - p.z, d = Math.hypot(dx, dz);
     if (d < 0.2) { o.tx = rand(-52.5, -43.5); o.tz = rand(42, 52.5); o.wait = rand(0.5, 2.5); continue; }
-    p.x += dx / d * 2 * dt; p.z += dz / d * 2 * dt; o.d.root.rotation.y = Math.atan2(dx, dz); o.d.update(dt, 2);
+    p.x += dx / d * 2 * dt; p.z += dz / d * 2 * dt; avoid(p, 0.4, o.d.root); o.d.root.rotation.y = Math.atan2(dx, dz); o.d.update(dt, 2);
   }
   // puppy follows a step behind
   if (npcs.puppy) {
@@ -269,16 +306,38 @@ export function updateNpcs(dt) {
     const dx = bx - p.x, dz = bz - p.z, d = Math.hypot(dx, dz);
     const sp = d > 0.4 ? Math.min(9, d * 3) : 0;
     if (d > 20) { p.x = bx; p.z = bz; }
-    else if (sp) { p.x += dx / d * sp * dt; p.z += dz / d * sp * dt; npcs.puppy.root.rotation.y = Math.atan2(dx, dz); }
+    else if (sp) { p.x += dx / d * sp * dt; p.z += dz / d * sp * dt; avoid(p, 0.35, npcs.puppy.root, { skip: G.player && G.player.root }); npcs.puppy.root.rotation.y = Math.atan2(dx, dz); }
     npcs.puppy.update(dt, sp);
+  }
+  // top the walkers back up (bodies come free as people leave), far from you so nobody pops in on screen.
+  // Walkers came out first (before you, your friends, the neighbours): a walker who turns out to be wearing the same
+  // body as someone else heads home, and a different one comes out later.
+  npcs.dedupe = (npcs.dedupe || 0) - dt;
+  if (npcs.dedupe <= 0) {
+    npcs.dedupe = 1;
+    const n = {};
+    for (const c of G.scene.children) { const b = c.userData && c.userData.bodyId; if (b && c.visible !== false) { const k = baseBody(b); n[k] = (n[k] || 0) + 1; } }
+    for (let i = npcs.walkers.length - 1; i >= 0; i--) {
+      const k = baseBody(npcs.walkers[i].a.root.userData.bodyId);
+      if (n[k] > 1) { n[k]--; removeActor(npcs.walkers[i].a); npcs.walkers.splice(i, 1); }
+    }
+  }
+  npcs.topUp = (npcs.topUp || 0) - dt;
+  if (npcs.topUp <= 0) {
+    npcs.topUp = 4;
+    if (npcs.walkers.length < WALKERS) { const far = nodes.filter((n) => Math.hypot(n.x - px, n.z - pz) > 35); if (far.length) addWalker(Math.random() < 0.33, pick(far)); }
   }
   // truck
   const T = npcs.truck;
   if (T) {
     const a = T.loop[T.seg], b = T.loop[(T.seg + 1) % 4];
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const near = Math.hypot(px - T.x, pz - T.z) < 4.5;
-    T.stopped = near;
+    // it stops by you for ice cream, but not on top of your open lemonade stand (customers walk round there); and it
+    // stops for anyone (or anything) in the road in front of it (2026-12-10)
+    const st = G.stand, atStand = st && Math.hypot(st.x - T.x, st.z - T.z) < 12;
+    const near = Math.hypot(px - T.x, pz - T.z) < 4.5 && !atStand;
+    const yawT = Math.atan2(b[0] - a[0], b[1] - a[1]);
+    T.stopped = near || !clearAhead(T.x, T.z, yawT, 5, 2.6, T.root);
     if (!near) { T.t += dt * 3 / len; if (T.t >= 1) { T.t = 0; T.seg = (T.seg + 1) % 4; } }
     T.x = a[0] + (b[0] - a[0]) * T.t; T.z = a[1] + (b[1] - a[1]) * T.t;
     T.root.position.set(T.x, 0, T.z);

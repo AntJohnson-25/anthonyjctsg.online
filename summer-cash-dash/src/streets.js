@@ -7,6 +7,7 @@ import { world } from "./world.js";
 import { npcs } from "./npcs.js";
 import { G } from "./ctx.js";
 import { loadVehicle, makeVehicle, VEH } from "./vehicles.js";
+import { addVehicles, clearAhead } from "./solid.js";
 
 const CURB = 2.75;   // parked car centre from the road's centre line (the road is 8 wide)
 // [id, x, z, facing]: facing = the yaw the nose points (0 = +z / south, PI = north, PI/2 = east, -PI/2 = west)
@@ -40,6 +41,8 @@ export function initStreets() {
     // half a lap apart
     streets.traffic.push({ id, root, seg: k * 2, t: 0.3, yaw: 0, speed: 0, x: 0, z: 0 });
   });
+  // the moving cars are solid to people (solid.js); parked ones are world colliders already
+  addVehicles((box) => { for (const c of streets.traffic) box(c.x, c.z, c.yaw, (VEH[c.id] ? VEH[c.id].len : 5) * 0.94, 2.2, c.root); });
 }
 
 // Load every vehicle in a sensible order (the player's ride first if they own one, the ice-cream truck, then the
@@ -89,6 +92,7 @@ export function updateStreets(dt) {
     const ahead = (ox, oz, far) => { const dx = ox - c.x, dz = oz - c.z, f = dx * hx + dz * hz, s = Math.abs(dx * hz - dz * hx); return f > 0 && f < far && s < 2.6; };
     let block = ahead(px, pz, 9);
     for (const o of streets.traffic) if (o !== c && ahead(o.x, o.z, 11)) block = true;
+    if (!clearAhead(c.x, c.z, Math.atan2(hx, hz), 8, 2.6, c.root)) block = true;   // anyone (or any animal, any cart) in the road
     // slow into the corners, ease off after them
     const toCorner = (1 - c.t) * len, fromCorner = c.t * len;
     const cruise = toCorner < 6 || fromCorner < 4 ? 3.2 : 6.5;

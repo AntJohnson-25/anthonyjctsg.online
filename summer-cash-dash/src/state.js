@@ -9,6 +9,8 @@ export let S = null;          // current profile
 export let slot = -1;
 
 const subs = {};
+// round 3: other modules plug in here without an import loop (cousin.js: earn, share, week)
+export const hooks = {};
 export const on = (ev, fn) => { (subs[ev] = subs[ev] || []).push(fn); };
 export const emit = (ev, a, b) => { for (const fn of subs[ev] || []) { try { fn(a, b); } catch (e) { console.error(e); } } };
 
@@ -38,6 +40,9 @@ function ensure(p) {
   p.listings = p.listings || [];       // Bidaroo: [{ item, start, day }]
   p.friends = p.friends || {};         // friend id -> how many ventures together
   p.lastNight = p.lastNight || null;   // what happened overnight (for the morning screen)
+  // 2026-12-10 round 3: the weekly production report ("each week is a month"): where this week started, past weeks
+  p.weeks = p.weeks || [];
+  p.weekStart = p.weekStart || weekSnap(p);
   return p;
 }
 export function use(i) { slot = i; S = ensure(profiles()[i]); return S; }
@@ -57,6 +62,8 @@ export function ventureMade(kind, n) { const v = venture(); if (v && v.kind === 
 // kind: jobs | lemonade | flips | shine | sponsor | gift
 export function earn(n, kind) {
   if (n <= 0) return;
+  if (kind === "jobs") S.totals.jobs = (S.totals.jobs || 0) + 1;
+  if (hooks.earn) hooks.earn(n, kind);
   S.wallet += n;
   S.today.earned[kind] = (S.today.earned[kind] || 0) + n;
   S.totals.earned += n;
@@ -142,8 +149,10 @@ export function endDay() {
     r.partner = { name: F ? F.name : "Your friend", icon: F ? F.icon : "🤝", made: v.made, share, mine: v.mine, ventureName: E.VENTURES[v.id].name, kind: v.kind };
     if (v.made > 0 || v.kind === "shine") sticker("partner");
   }
+  // the cousin's half of what you made together today (cousin.js)
+  r.cousin = hooks.share ? hooks.share() : null;
   r.earned = { ...S.today.earned };
-  r.spent = { ...S.today.spent };   // again: the partner's share was just added
+  r.spent = { ...S.today.spent };   // again: the partner's / cousin's share was just added
   r.totalEarned = Object.values(S.today.earned).reduce((a, b) => a + b, 0);
   r.totalSpent = Object.values(S.today.spent).reduce((a, b) => a + b, 0);
   r.profit = S.wallet - S.today.startWallet;
@@ -165,10 +174,31 @@ export function interest() {
   S.jars.save += n; S.totals.interest += n;
   return n;
 }
+// ---------------------------------------------------------------- weeks
+// What the totals were at the start of the week (the report is the difference).
+function weekSnap(p) {
+  const t = p.totals;
+  return { day: p.day, earned: t.earned, saved: t.saved, given: t.given, interest: t.interest, cups: t.cups, flips: t.flips,
+    flipProfit: t.flipProfit, videos: t.videos, jobs: t.jobs || 0, chores: t.chores || 0, piggy: p.jars.save, followers: p.followers };
+}
+export const weekOf = (day) => Math.floor((day - 1) / 7) + 1;
+// Close the week: its numbers go in S.weeks and S.pendingWeek (the morning shows the report, screens.js weekReport).
+function closeWeek() {
+  const a = S.weekStart, b = weekSnap(S), r = { week: weekOf(a.day), from: a.day, to: S.day - 1 };
+  for (const k of ["earned", "saved", "given", "interest", "cups", "flips", "flipProfit", "videos", "jobs", "chores", "followers"]) r[k] = (b[k] || 0) - (a[k] || 0);
+  r.piggy = b.piggy;
+  r.loanInterest = hooks.week ? hooks.week() : 0;   // a week's interest on a loan from the cousin
+  r.loanOwed = S.cousin && S.cousin.loan ? S.cousin.loan.owed : 0;
+  S.weeks.push(r);
+  S.pendingWeek = r;
+  S.weekStart = weekSnap(S);
+}
 export function nextDay() {
   S.day += 1;
   const summerOver = S.day > E.SUMMER_DAYS && !S.summerDone;
   if (summerOver) { S.summerDone = true; sticker("summer"); }
+  // a new week (days 8, 15, 22, 29) or the end of summer (after day 30): the production report
+  if ((S.day - 1) % 7 === 0 || summerOver) closeWeek();
   S.started = false;
   save();
   return summerOver;

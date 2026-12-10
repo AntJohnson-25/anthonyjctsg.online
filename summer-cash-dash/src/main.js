@@ -34,6 +34,17 @@ import { sticker, isTeen } from "./state.js";
 import { HOME, enterHome, leaveHome, walkIn, stepHome, settleHome, homeWalkTarget, homeView, homeSpots, homeDoorPos, homeY, insideFootprint, setBedroom, placeParents, updateParents, getUp } from "./home.js";
 import { openOnline, openBank, openInvest } from "./money.js";
 import { openWorkbench } from "./hustles/yardsale.js";
+// round 3 (2026-12-10): the cousin, the evening (dinner, dance, play time, bunk beds), sick days, chores, the pool
+import { hooks } from "./state.js";
+import { ensureCousin, cousinDay, updateCousin, cousinSpot, cousinEarnHook, cousinShare, loanWeek, cousinArrives } from "./cousin.js";
+import { startEvening, updateEvening, danceParty, DINNER } from "./evening.js";
+import { rollSick, sickMorning, updateSick, sickSpeed, isSick, choreSpots, offerChores, choreDone, clearChores, poolSpot, clampPool, swimLift } from "./life.js";
+import { toW as homeToW } from "./home.js";
+import { solidFrame, avoid, addVehicles } from "./solid.js";
+// your cart while you drive it is solid to everyone else (parked, it's a world collider: CART_COL)
+addVehicles((box) => { if (G.driving && player) box(G.pos.x, G.pos.z, G.yaw, 2.6, 1.4, player.root); });
+hooks.earn = cousinEarnHook; hooks.share = cousinShare; hooks.week = loanWeek;
+G.danceParty = danceParty;
 
 // ---------------------------------------------------------------- renderer + scene
 const canvas = document.getElementById("game");
@@ -84,6 +95,7 @@ function makePlayer() {
   const def = heroDef(S.hero || "kid_f"), M = def && bodyModel(def.id);
   player = M ? makeHero(def, M) : makeActor({ kid: true, shirt: SHIRTS[i % SHIRTS.length], skin: S.skin, hair: S.hair, style: S.style });
   G.player = player;
+  player.root.userData.bodyId = S.hero || "kid_f"; player.root.userData.person = true; player.root.userData.me = true;   // nobody else wears your body (actors.js)
   scene.add(player.root);
   // bike + cart ride under the kid (shown once that dream is owned): the Meshy e-bike and golf cart (vehicles.js);
   // a simple block stand-in until the file has loaded
@@ -167,7 +179,7 @@ function syncRides() {
   if (rides.kart.parent === player.root) rides.kart.position.y = -lift;
   rides.bike.position.y = -lift;
 }
-const speedNow = () => (G.driving ? (turboCart() ? 9.2 : 6.8) : S.dreamsOwned.includes("bike") ? 6.8 : 4.6) * (G.boost > 0 ? 1.35 : 1);
+const speedNow = () => (G.swim ? 2.2 : (G.driving ? (turboCart() ? 9.2 : 6.8) : S.dreamsOwned.includes("bike") ? 6.8 : 4.6) * (G.boost > 0 ? 1.35 : 1)) * sickSpeed();
 
 // ---------------------------------------------------------------- guide arrow + beacon
 const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 12).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffbe0b }));
@@ -210,6 +222,7 @@ G.setGuide = (id, auto) => {
   toast((auto ? "Walking to " : "Follow the arrow to ") + t.label, { icon: "➡️" });
 };
 // A route along the road grid (and round the square's buildings) so auto-walk never runs into a house.
+G.roadPath = (from, to) => roadPath(from, to);
 function roadPath(from, to) {
   const inSq = (p) => Math.abs(p.x) < 15 && Math.abs(p.z) < 15;
   const sqSide = (p) => (p.x < -1 ? -1 : 1);
@@ -286,7 +299,15 @@ function interactables() {
   const L = [];
   const add = (id, x, z, icon, label, act, r = 2.6) => L.push({ id, x, z, icon, label, act, r });
   // inside the house: only the things in there (home.js)
-  if (G.home) return homeSpots(G, HOME_ACTS);
+  if (G.evening || G.cutscene) return L;   // a scene is running (evening.js / the cousin's arrival)
+  if (G.swim) return [poolSpot()];
+  if (G.home) {
+    const hs = homeSpots(G, HOME_ACTS);
+    for (const s of choreSpots()) hs.push(s);
+    // Mom's chores: once a day, petty cash for tidying (life.js)
+    if (G.home.zone === "g" && !choreDone() && !choreSpots().length) { const w = homeToW(-0.9, 0.9); hs.push({ id: "chores", x: w.x, z: w.z, icon: "🧹", label: "Chores for Mom ($5-10)", act: offerChores, r: 1.3 }); }
+    return hs;
+  }
   // up in the treehouse: only the things up there
   if (G.tree) {
     if (G.tree.ph !== "in") return L;
@@ -301,6 +322,8 @@ function interactables() {
   const busy = G.job ? G.job.client.houseId : null;
   for (const s of jobSpots()) L.push(s);
   for (const s of friendSpots()) L.push(s);
+  const cz = cousinSpot(); if (cz && !G.stand && !G.job) L.push(cz);
+  const pz = poolSpot(); if (pz) L.push(pz);
   if (cartOwned() && !G.driving && G.cart) add("cart", G.cart.x, G.cart.z, "🛺", "Drive the golf cart", enterCart, 2.3);
   for (const hs of HOUSES) {
     if (hs.id === busy) continue;
@@ -326,7 +349,7 @@ function interactables() {
 // what the things in the house open (home.js homeSpots)
 const HOME_ACTS = {
   openHome: SC.openHome, tv: SC.tvNews, workbench: openWorkbench, jars: SC.openJars, book: SC.moneyBook, computer: SC.openComputer,
-  bed: SC.confirmBed, online: openOnline, bank: openBank, invest: openInvest, isTeen, player: () => player
+  bed: () => (S.time >= 17 ? startEvening() : SC.confirmBed()), online: openOnline, bank: openBank, invest: openInvest, isTeen, player: () => player
 };
 // The telescope: what you can see from up here (a little fun, and a money thought to take home)
 function treeScope() {
@@ -386,28 +409,47 @@ on("progress", () => G.hud());
 let warnedLate = false;
 function onDayStart() {
   warnedLate = false;
+  ensureCousin();
+  cousinDay();     // your cousin first, then the friends (nobody on the map twice: actors.js)
   setHosts(S.daily);
   placeFriends();
   // the kid's own room upstairs (a girl's or a boy's room, their name over the bed), Mom + Dad downstairs
   const hd = heroDef(S.hero || "kid_f");
-  setBedroom(hd ? hd.sex : "f", S.name);
+  ensureCousin();
+  setBedroom(hd ? hd.sex : "f", S.name, true);   // bunk beds: your cousin sleeps up top
   placeParents();
   G.refreshWorld();
   setSky(S.time, S.daily.weather);
   const W = E.WEATHER[S.daily.weather];
   toast(`Day ${S.day}: ${E.weekday(S.day)}, ${W.name} ${W.icon}`, { icon: "☀️", say: true, key: "day_" + S.daily.weather, ms: 4000 });
-  if (E.isWeekend(S.day)) setTimeout(() => toast("It's the weekend! The Flea Market is open. ⛺", { icon: "⛺" }), 1500);
+  if (E.isWeekend(S.day)) setTimeout(() => toast("It's the weekend! The Flea Market and the pool are open. ⛺🏊", { icon: "⛺" }), 1500);
+  if (!S.cousin.arrived) setTimeout(() => { if (G.playing && !S.cousin.arrived && !G.cutscene) cousinArrives(); }, 2500);
+  else if (rollSick()) setTimeout(() => sickMorning(() => { walkIn(G); S.time = DINNER; startEvening(); }), 1200);
 }
+// Bedtime goes through the evening first (evening.js): dinner, the dance party, play time, the bunk beds. Then the
+// recap. (Going to bed early, before 5, still skips straight to it.)
 G.endDay = () => {
   if (G.ending) return;
+  if (!G.evening && S.time >= 17) { startEvening(); return; }
+  finishDayNow();
+};
+G.finishDay = (after) => { after && after(); finishDayNow(); };
+G.closeAllForEvening = () => {
+  closeStand(); closeAll(); cancelFieldJob(); clearChores();
+  if (G.tree) leaveTree();
+  if (G.driving) exitCart();
+  if (G.swim) { G.swim = false; G.pose = null; G.poseKeep = false; }
+};
+function finishDayNow() {
+  if (G.ending) return;
   G.ending = true;
-  closeStand(); closeAll(); cancelFieldJob(); leaveTree();
+  closeStand(); closeAll(); cancelFieldJob(); clearChores(); leaveTree(); G.swim = false;
   G.auto = null; G.guide = null;
   G.pos.x = START.x; G.pos.z = START.z; G.yaw = 0;
   S.pos = { x: START.x, z: START.z, yaw: 0 };
   G.camYaw = Math.PI;
   SC.recap(() => { G.ending = false; onDayStart(); });
-};
+}
 G.quit = () => { closeStand(); cancelFieldJob(); G.playing = false; S.pos = herePos(); leaveTree(); save(); SC.titleScreen(startGame); };
 // Where to save the kid: up in the treehouse (or on its ladder) counts as the foot of the ladder.
 function herePos() { return G.tree ? { x: TH.base.x, z: TH.base.z, yaw: Math.PI / 2 } : G.home ? homeDoorPos() : { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; }
@@ -463,6 +505,7 @@ function frame(now) {
   if (G.sel) { G.sel.update(dt); updateWorld(dt, G.sel.cam); followSun(world.sunDir, G.sel.at.x, G.sel.at.z, dt); renderer.render(G.sel.scene, G.sel.cam); return; }
   pollInput(dt);
   if (G.playing && S && S.daily) {
+    solidFrame();   // everything solid this frame (solid.js)
     const block = blocking() || Mini.active;
     if (!block) {
       // back / menu / shortcuts
@@ -475,7 +518,9 @@ function frame(now) {
       if (!G.ending) {
         S.time += dt * (E.DAY_END - E.DAY_START) / E.DAY_SECONDS;
         if (S.time >= 18.5 && !warnedLate) { warnedLate = true; toast("It's getting late! Head home soon. 🏠", { icon: "🌙", say: true, key: "late" }); }
-        if (S.time >= E.DAY_END) { S.time = E.DAY_END; toast("Dinner time! Heading home. 🍝", { icon: "🏠", say: true, key: "dinner" }); G.endDay(); }
+        // 7 pm: Mom calls you home for dinner (evening.js); the clock stops at 8 while the evening plays out
+        if (S.time >= DINNER && !G.evening) startEvening();
+        if (S.time >= E.DAY_END) { S.time = E.DAY_END; if (!G.evening) G.endDay(); }
       }
       updateStand(dt);
       G.playSecs += dt;
@@ -486,11 +531,17 @@ function frame(now) {
       if (Input.take("back") && !Mini.active) closeTop();
       Input.take("menu"); Input.take("phone"); Input.take("map"); Input.take("bag");
       if (G.stand && !blocking()) updateStand(dt);
+      // a scene's pose plays under its panel too (filming, dinner, dance time): G.pose
+      if (G.pose && player.hold && player.holding !== G.pose && player.has && player.has(G.pose)) { player.holding = G.pose; player.hold(G.pose); }
+      if (G.scenePlace) G.scenePlace(player);   // a scene that seats / lays the kid somewhere (evening.js)
       player.update(dt, 0);
       if (blocking()) hud.act.style.display = "none";
     }
     updateNpcs(dt);
     updateFriends(dt);
+    updateCousin(dt);
+    updateEvening(dt);
+    updateSick(dt);
     updateParents(G, dt);
     updateStreets(dt);
     updateGuide(dt);
@@ -519,6 +570,7 @@ function movePlayer(dt) {
   G.camPitch = clamp(G.camPitch + Input.pitch, 0.35, 1.25); Input.pitch = 0;
   if (Input.zoom) { G.zoom = clamp((G.zoom || 0) + Input.zoom, -5, 6); Input.zoom = 0; }
   let mx = Input.move.x, my = Input.move.y;
+  if (G.cutscene) mx = my = 0;   // the cousin's arrival plays out by itself
   // shaking hands: stand still for it
   if (G.lock > 0) { G.lock -= dt; mx = my = 0; }
   const manual = Math.hypot(mx, my) > 0.15;
@@ -549,9 +601,11 @@ function movePlayer(dt) {
     const ox = G.pos.x, oz = G.pos.z;
     G.pos.x += vx * sp * dt; G.pos.z += vz * sp * dt;
     if (G.tree) clampInside(G.pos);
+    else if (G.swim) clampPool(G.pos);
     else if (G.home) { if (!stepHome(G, ox, oz, dt)) leaveHome(G, player, false); }
     else {
       collide(G.pos, 0.4);
+      avoid(G.pos, 0.4, player.root, { statics: false });   // people, animals, the truck, traffic (2026-12-10)
       // through the front door: inside the house
       if (!G.driving && insideFootprint(G.pos.x, G.pos.z)) enterHome(G);
     }
@@ -590,6 +644,7 @@ function driveCart(dt, mx, my, manual) {
     const ox = G.pos.x, oz = G.pos.z, step = G.vel * dt;
     G.pos.x += Math.sin(G.yaw) * step; G.pos.z += Math.cos(G.yaw) * step;
     collide(G.pos, 0.85);
+    avoid(G.pos, 0.85, player.root, { statics: false });
     // hit something: lose most of the speed
     if (Math.hypot(G.pos.x - ox, G.pos.z - oz) < step * 0.5) G.vel *= 0.4;
   }
@@ -604,7 +659,10 @@ function afterMove(dt, sp) {
     if (G.home && G.homeHint) { G.homeHint = false; toast("Welcome home! Your room is upstairs: walk up the stairs or tap ⬆️.", { icon: "🏠", ms: 5000 }); }
   }
   if (HOME.doorBar) HOME.doorBar.off = !G.driving;   // the cart doesn't fit through the front door
-  player.root.position.set(G.pos.x, (player.root.userData.lift || 0) + (G.tree ? G.tree.y : 0) + homeY(G), G.pos.z);
+  G.lastSpeed = sp;
+  // swimming (life.js): swim when moving, tread water when still, the body down in the water
+  if (G.swim) { G.pose = sp > 0.2 ? "swim" : "tread"; G.poseKeep = true; }
+  player.root.position.set(G.pos.x, (player.root.userData.lift || 0) + (G.tree ? G.tree.y : 0) + homeY(G) + swimLift(dt, sp > 0.2), G.pos.z);
   player.root.rotation.y = G.yaw;
   // inside the treehouse the roof (and the oak's canopy) lift off so the camera can look down into the room
   const inside = !!(G.tree && (G.tree.ph === "in" || G.tree.ph === "down0" || (G.tree.ph === "over" && G.tree.t > 0.5)));
@@ -613,7 +671,10 @@ function afterMove(dt, sp) {
   // (on the ladder the climb clip is held: leave it alone)
   if (player.hold && !(G.tree && G.tree.ph !== "in")) {
     const riding = !!G.driving || rides.bike.visible;
-    const want = riding ? "seated" : G.stand && sp === 0 && player.has && player.has("bartend") ? "bartend" : null;
+    // G.pose (round 3): a clip some scene wants held (filming, dance time, dinner, swimming, feeling sick); walking off drops
+    // the standing ones (G.poseKeep keeps it while moving, e.g. swimming)
+    if (G.pose && sp > 0.2 && !G.poseKeep) { G.pose = null; G.poseEnd && G.poseEnd(); G.poseEnd = null; }
+    const want = riding ? "seated" : G.pose && player.has && player.has(G.pose) ? G.pose : G.stand && sp === 0 && player.has && player.has("bartend") ? "bartend" : isSick() && sp === 0 && player.has && player.has("sad_idle") ? "sad_idle" : null;
     if (want !== player.holding) { player.holding = want; player.hold(want); }
   }
   player.update(dt, sp);

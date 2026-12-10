@@ -13,8 +13,13 @@ export const HEROES = [
   { id: "teen_f", sex: "f", h: 2.1, name: "Teen", icon: "👩" },
   { id: "teen_m", sex: "m", h: 2.1, name: "Teen", icon: "👨" },
   // 2026-12-09: the user's daughter (Meshy from her photo, rigged in Mixamo); the youngest hero, so a touch shorter
-  { id: "nala", sex: "f", h: 1.7, name: "Nala", icon: "👧" }
+  { id: "nala", sex: "f", h: 1.7, name: "Nala", icon: "👧" },
+  // 2026-12-10: Nala's cousin Elle (the user's family: Meshy from Downloads\elle2.jpg, rigged by the user in Mixamo)
+  { id: "elle", sex: "f", h: 1.7, name: "Elle", icon: "👧" }
 ];
+// 2026-12-10 round 3: Elle (Nala's cousin, from the user's photo; Meshy F:\Assets\meshy\scd-elle). Flip to true and add her
+// HEROES entry once the user's Mixamo rig is packed (Work/chars/elle.js + elle_t.js): until then she's a stand-in body.
+export const ELLE_READY = true;   // packed 2026-12-10 (Work/chars/elle.js + elle_t.js)
 export const heroDef = (id) => HEROES.find((x) => x.id === id) || TOWN[id] || null;
 // Townsfolk: the slimmed copies (tools/slim-char.mjs, ~5k triangles, 512 px skins). Grown-ups ~2.2 tall here.
 export const TOWN = {};
@@ -26,15 +31,23 @@ for (const id of ["beach_m", "biker_m", "chef_m", "cowboy_m1", "cowboy_m2"]) tow
 for (const id of ["auntie_f", "scrubs_f"]) town(id + "_t", "f", 2.15);
 for (const id of ["hoodie_m", "polo_m", "farmer_m"]) town(id + "_t", "m", 2.3);
 for (const h of HEROES) town(h.id + "_t", h.sex, h.h);
+// 2026-12-10 (user): the first Elle model (Meshy from the 1st photo, rigged in Mixamo) is a friend kid now: Zoe
+town("kid_f3_t", "f", 1.75);
+// 2026-12-10 (user): "no 2 of the same characters on the map at the same time": 15 more everyday grown-ups from the shared
+// library (Run It Up's packed bodies; QA'd front + texture for logos / club wear). Real heights x1.3 (this world's scale).
+for (const [id, sx, h] of [["patron_m1", "m", 1.83], ["patron_m2", "m", 1.8], ["courier_m", "m", 1.72], ["construction_m", "m", 1.82], ["elder_m", "m", 1.76],
+  ["exec_f", "f", 1.68], ["exec_m", "m", 1.85], ["mx_f2", "f", 1.63], ["mx_m2", "m", 1.7], ["mx_m3", "m", 1.78], ["mx_m4", "m", 1.68],
+  ["barista1", "m", 1.78], ["barista2", "f", 1.66], ["hijab_f", "f", 1.63], ["track_m", "m", 1.8]]) town(id + "_t", sx, +(h * 1.3).toFixed(2));
 // 2026-12-10 (user): "use some characters we have for parents, a man and a woman." Mom and Dad at home (home.js), from
 // Run It Up's packed library (same body format): mx_m1 grey tee + jeans, mx_f1 teal top + black trousers.
 export const PARENTS = { dad: "mx_m1", mom: "mx_f1" };
 town(PARENTS.dad, "m", 2.3); town(PARENTS.mom, "f", 2.15);
 // the shop-only bodies stay behind their counters (no second Coach Dan strolling past); Mom and Dad stay home
 const SHOP_ONLY = new Set(["auntie_f_t", "scrubs_f_t", "hoodie_m_t", "polo_m_t", "farmer_m_t", PARENTS.dad, PARENTS.mom]);
-export const ADULTS = Object.keys(TOWN).filter((id) => !/^(kid|teen|elder)_|^nala_/.test(id) && !SHOP_ONLY.has(id));
+export const ADULTS = Object.keys(TOWN).filter((id) => !/^(kid|teen|elder)_|^(nala|elle)_/.test(id) && !SHOP_ONLY.has(id));
 // (Nala is the user's own child: she is only ever the player, never a random kid walking round town)
-export const YOUNG = HEROES.filter((h) => h.id !== "nala").map((h) => h.id + "_t");
+// (Nala and Elle are the user's family: only ever the player or the visiting cousin, never a random kid in town)
+export const YOUNG = HEROES.filter((h) => h.id !== "nala" && h.id !== "elle").map((h) => h.id + "_t");
 // Load every townsfolk body one after another in the background (first the ones in `first`), calling onEach(id) as
 // each arrives so the stand-ins can be swapped for it. A failed one is skipped (its stand-ins stay).
 export async function loadTown(onEach, first = []) {
@@ -45,7 +58,10 @@ export async function loadTown(onEach, first = []) {
   }
 }
 const LOOPS = new Set(["m_idle", "m_walk", "m_run", "f_idle", "f_walk", "f_run", "dance_hiphop", "kneel", "bartend",
-  "box_idle", "box_walk", "pushing", "push", "pull_heavy", "moving_object", "ladder_climb"]);
+  "box_idle", "box_walk", "pushing", "push", "pull_heavy", "moving_object", "ladder_climb",
+  // 2026-12-10 round 3: dance time, clapping along, the weekly report, the pool, phones, feeling sick, play time
+  "dance_hh", "dance_robot", "dance_wave", "dance_house", "dance_arms", "dance_swing", "clapping", "writing", "swim", "tread",
+  "device", "f_idle_ph", "m_idle_ph", "sad_idle", "sit_laugh"]);
 const BLEND = 0.2;
 
 const loading = {};
@@ -155,7 +171,8 @@ function model(id) {
   const CL = globalThis.SCD_CLIPS || {};
   for (const k of Object.keys(CL)) {
     const c = CL[k];
-    const cl = { key: k, dur: c.dur, n: c.n, q: [], hp: null, s: M.hipsRest[1] / (c.hipsRest || M.hipsRest[1]), loop: LOOPS.has(k) };
+    // fps: long loops are stored at 15 fps to keep clips.js small (tools/pick-clips.mjs HALF)
+    const cl = { key: k, dur: c.dur, n: c.n, fps: c.fps || globalThis.SCD_CLIP_FPS || 30, q: [], hp: null, s: M.hipsRest[1] / (c.hipsRest || M.hipsRest[1]), loop: LOOPS.has(k) };
     for (const tr of c.tracks) {
       const f = tr.f || (tr.f = new Float32Array(tr.v));
       if (tr.k === "hp") { cl.hp = f; continue; }
@@ -169,7 +186,7 @@ function model(id) {
 
 const QS = new Float32Array(4), FR = { a: 0, b: 0, u: 0 };
 function frameOf(cl, t) {
-  const f = Math.max(0, Math.min(cl.n - 1, t * (globalThis.SCD_CLIP_FPS || 30))), a = Math.floor(f);
+  const f = Math.max(0, Math.min(cl.n - 1, t * cl.fps)), a = Math.floor(f);
   FR.a = a; FR.b = Math.min(cl.n - 1, a + 1); FR.u = f - a;
   return FR;
 }
@@ -179,6 +196,10 @@ function sample(cl, t, out, w) {
     if (w >= 1) THREE.Quaternion.slerpFlat(out, tr.i * 4, tr.v, a, tr.v, b, u);
     else { THREE.Quaternion.slerpFlat(QS, 0, tr.v, a, tr.v, b, u); THREE.Quaternion.slerpFlat(out, tr.i * 4, out, tr.i * 4, QS, 0, w); }
   }
+}
+function sampleMask(cl, t, out, mask) {
+  const F = frameOf(cl, t), a = F.a * 4, b = F.b * 4, u = F.u;
+  for (const tr of cl.q) if (mask.has(tr.i)) THREE.Quaternion.slerpFlat(out, tr.i * 4, tr.v, a, tr.v, b, u);
 }
 function hipsY(cl, t) {
   if (!cl.hp) return null;
@@ -250,6 +271,14 @@ export class Body {
       sample(this.prev.cl, this.prev.t, q, 1);
       sample(b.cl, b.t, q, this.blend * this.blend * (3 - 2 * this.blend));
     } else sample(b.cl, b.t, q, 1);
+    // 2026-12-10 round 3 (user: mowing "leans forward inside the handlebars"): a carry style with `arms` keeps the normal
+    // upright walk / idle and takes only the shoulders, arms and hands from that clip (hands out on the handlebar)
+    if (L && L.arms && M.clips[L.arms] && !this.held) {
+      const ac = M.clips[L.arms];
+      this.armT = ((this.armT || 0) + dt) % ac.dur;
+      if (!M.armMask) M.armMask = new Set(Object.entries(M.BN).filter(([n]) => /Shoulder|Arm|Hand/.test(n)).map(([, i]) => i));
+      sampleMask(ac, L.armsAt ?? this.armT, q, M.armMask);
+    }
     let hy = hipsY(b.cl, b.t) ?? M.hipsRest[1];
     const s = this.shot;
     if (s) {

@@ -10,6 +10,8 @@ import { house } from "./town.js";
 import { panel, h, btn, coin, toast, confetti } from "./ui.js";
 import { sfx } from "./audio.js";
 import { G } from "./ctx.js";
+import { avoid } from "./solid.js";
+import { bodiesInUse, baseBody } from "./actors.js";
 
 export const friendsHere = [];   // [{ f, a, x, z, where }]
 G.friendRoots = () => friendsHere.map((o) => o.a.root);   // select.js hides them while the line-up is on the lawn
@@ -19,11 +21,14 @@ export function placeFriends() {
   for (const o of friendsHere) G.scene.remove(o.a.root);
   friendsHere.length = 0;
   const mine = (S.hero || "") + "_t";
-  const pool = E.FRIENDS.filter((f) => f.body !== mine);
+  // nobody on the map twice (2026-12-10): not your body, not your cousin's
+  const used = bodiesInUse(); used.add(baseBody(mine));
+  const pool = E.FRIENDS.filter((f) => !used.has(baseBody(f.body)));
   let seed = S.day * 7919 + S.name.length * 31;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const spots = E.HANGOUTS.slice().sort(() => rnd() - 0.5);
-  pool.slice(0, 3).forEach((f, i) => {
+  // (2026-12-10: five friends now, three out each day: who is out changes day to day)
+  pool.sort(() => rnd() - 0.5).slice(0, 3).forEach((f, i) => {
     const sp = spots[i], a = makeActor({ body: f.body, kid: true });
     a.root.position.set(sp.x, 0, sp.z); a.root.rotation.y = rnd() * 6.28;
     G.scene.add(a.root);
@@ -54,6 +59,7 @@ const beside = (k = 1.15) => ({ x: G.pos.x + Math.cos(G.yaw) * k - Math.sin(G.ya
 const FILM = [{ x: 0, z: 3 }, { x: 53, z: 33 }];
 function partnerGoal(o) {
   const v = venture(), me = o.me;
+  if (G.filming && G.filming.buddy === o) return filmSpot();
   // lemonade: behind the counter, next to the kid, serving (same arms as the kid's)
   if (G.stand && v.kind === "lemonade") {
     const c = G.stand.counter;
@@ -73,29 +79,43 @@ function partnerGoal(o) {
   if (v.kind === "shine" && FILM.some((f) => Math.hypot(f.x - G.pos.x, f.z - G.pos.z) < 4)) return { ...beside(1.3), face: { x: G.pos.x + Math.sin(G.yaw) * 4, z: G.pos.z + Math.cos(G.yaw) * 4 }, hold: "dance_hiphop" };
   return null;
 }
-function updatePartner(o, dt) {
-  const a = o.a, p = a.root.position;
-  // record where the kid walks (not while up the treehouse ladder or driving)
+// 2026-12-10 round 3 (user): "cellphone not visible when recording with a friend." Filming with a buddy (your partner or
+// your cousin): they dance a couple of steps in front of you, you hold the phone up (influencer.js startFilmScene).
+export function filmSpot() {
+  const f = G.filming, k = 2.3;
+  const at = { x: G.pos.x + Math.sin(G.yaw) * k, z: G.pos.z + Math.cos(G.yaw) * k };
+  return { ...at, face: { x: G.pos.x, z: G.pos.z }, hold: f.dance };
+}
+// record where the kid walks (not while up the treehouse ladder, in the house or driving): followers walk this path
+function recordTrail() {
   const here = { x: G.pos.x, z: G.pos.z };
   if (!G.tree && !G.home && !G.driving) {
     const l = trail[trail.length - 1];
     if (!l || Math.hypot(l.x - here.x, l.z - here.z) > 0.3) { trail.push(here); if (trail.length > 400) trail.shift(); }
   }
+}
+// The partner and (round 3) the cousin walk with the kid: goalFn(o) = a work spot or null (then a step behind on the path)
+const POOLSIDE = { x: 37.6, z: -35.4 };   // swimming: wait at the pool side (life.js)
+export function followStep(o, dt, goalFn = partnerGoal, back = 1.7) { return updatePartner(o, dt, goalFn, back); }
+function updatePartner(o, dt, goalFn = partnerGoal, back = 1.7) {
+  const a = o.a, p = a.root.position;
+  const here = { x: G.pos.x, z: G.pos.z };
   // the kid jumped (a ride, a new day, the map's quick travel): catch up by appearing just behind them
   const far = Math.hypot(p.x - G.pos.x, p.z - G.pos.z);
   if (far > 22 && !G.tree && !G.home) { trail.length = 0; trail.push(here); const b = { x: G.pos.x - Math.sin(G.yaw) * 1.8, z: G.pos.z - Math.cos(G.yaw) * 1.8 }; p.set(b.x, 0, b.z); }
-  const away = G.tree || G.home;   // up the treehouse / in the house: wait outside where the kid went in
-  const goal = away ? null : partnerGoal(o);
+  const away = G.tree || G.home || G.swim;   // up the treehouse / in the house / in the pool: wait outside where the kid went in
+  const goal = away ? null : goalFn(o);
   // up the treehouse: wait at the foot of the ladder (the last place the kid walked); driving: stay put, catch up after
-  let to = goal || (away ? trail[trail.length - 1] : G.driving ? null : behind(1.7));
+  let to = goal || (G.swim ? POOLSIDE : away ? trail[trail.length - 1] : G.driving ? null : behind(back));
   let speed = 0;
   if (to) {
     const dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz);
     // close the gap: faster when far behind, and settle once there
-    const settle = goal && !goal.side ? 0.08 : 0.35;
+    const settle = goal && !goal.side ? 0.2 : 0.35;   // (0.2: a nudge from someone beside them still counts as there)
     if (d > settle) {
       const want = Math.min(4.2, d * 2.2 + 0.4), st = Math.min(d, want * dt);
       p.x += dx / d * st; p.z += dz / d * st; speed = want;
+      if (!G.driving) avoid(p, 0.33, a.root, { statics: false });   // round people, animals, carts, the truck (they walk your trail)
       a.root.rotation.y = turnTo(a.root.rotation.y, Math.atan2(dx, dz), dt * 10);
     }
   }
@@ -117,7 +137,9 @@ function updatePartner(o, dt) {
 const turnTo = (cur, want, k) => { const d = Math.atan2(Math.sin(want - cur), Math.cos(want - cur)); return cur + d * Math.min(1, k); };
 
 export function updateFriends(dt) {
+  recordTrail();
   for (const o of friendsHere) {
+    if (G.scenePlaced && G.scenePlaced.has(o.a)) { o.a.update(dt, 0); continue; }   // a dance party has them (evening.js)
     if (isPartner(o)) { updatePartner(o, dt); continue; }
     const dx = G.pos.x - o.x, dz = G.pos.z - o.z, d2 = dx * dx + dz * dz;
     if (d2 < 49) o.a.root.rotation.y = Math.atan2(dx, dz);
@@ -126,6 +148,11 @@ export function updateFriends(dt) {
     o.a.update(dt, 0);
   }
 }
+// today's partner if they're with you (within 8 m), else null
+export const partnerNear = () => friendsHere.find((o) => isPartner(o) && Math.hypot(o.a.root.position.x - G.pos.x, o.a.root.position.z - G.pos.z) < 8) || null;
+G.partnerNear = partnerNear;
+// round 3: friends near you (dance time), as actors
+G.friendsNear = (r = 10) => friendsHere.filter((o) => Math.hypot(o.a.root.position.x - G.pos.x, o.a.root.position.z - G.pos.z) < r).map((o) => o.a);
 // For the map + the guide arrow.
 export const friendSpot = (id) => { const o = friendsHere.find((q) => q.f.id === id); return o ? { x: o.x, z: o.z + 1.2, label: o.f.name } : null; };
 // The 👋 spots main.js lists among the things you can use.
@@ -163,6 +190,8 @@ function openFriend(o) {
     }
     b.append(grid);
     b.append(h("p", { class: "fine" }, "Partners each put something in, do the work together, and share what they make. Only one business a day!"));
+    // round 3 (user): "friends dance time"
+    b.append(btn("Dance together!", () => { p.close(true); G.danceParty && G.danceParty("friends"); }, { icon: "💃" }));
   };
   draw();
 }
