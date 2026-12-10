@@ -26,8 +26,12 @@ for (const id of ["beach_m", "biker_m", "chef_m", "cowboy_m1", "cowboy_m2"]) tow
 for (const id of ["auntie_f", "scrubs_f"]) town(id + "_t", "f", 2.15);
 for (const id of ["hoodie_m", "polo_m", "farmer_m"]) town(id + "_t", "m", 2.3);
 for (const h of HEROES) town(h.id + "_t", h.sex, h.h);
-// the shop-only bodies stay behind their counters (no second Coach Dan strolling past)
-const SHOP_ONLY = new Set(["auntie_f_t", "scrubs_f_t", "hoodie_m_t", "polo_m_t", "farmer_m_t"]);
+// 2026-12-10 (user): "use some characters we have for parents, a man and a woman." Mom and Dad at home (home.js), from
+// Run It Up's packed library (same body format): mx_m1 grey tee + jeans, mx_f1 teal top + black trousers.
+export const PARENTS = { dad: "mx_m1", mom: "mx_f1" };
+town(PARENTS.dad, "m", 2.3); town(PARENTS.mom, "f", 2.15);
+// the shop-only bodies stay behind their counters (no second Coach Dan strolling past); Mom and Dad stay home
+const SHOP_ONLY = new Set(["auntie_f_t", "scrubs_f_t", "hoodie_m_t", "polo_m_t", "farmer_m_t", PARENTS.dad, PARENTS.mom]);
 export const ADULTS = Object.keys(TOWN).filter((id) => !/^(kid|teen|elder)_|^nala_/.test(id) && !SHOP_ONLY.has(id));
 // (Nala is the user's own child: she is only ever the player, never a random kid walking round town)
 export const YOUNG = HEROES.filter((h) => h.id !== "nala").map((h) => h.id + "_t");

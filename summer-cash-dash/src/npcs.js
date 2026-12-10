@@ -3,10 +3,10 @@
 import * as THREE from "three";
 import { makeActor, makeDog, SKINS, HAIRS, SHIRTS, PANTS } from "./actors.js";
 import { Batch, GEO, vcMat } from "./batch.js";
-import { ROADS, HOUSES, house } from "./town.js";
+import { ROADS, HOUSES, NEIGHBORS, house } from "./town.js";
 import { G } from "./ctx.js";
 import { rand, pick } from "./util.js";
-import { ADULTS } from "./bodies.js";
+import { ADULTS, TOWN } from "./bodies.js";
 
 export const npcs = { walkers: [], hosts: {}, keepers: [], customers: [], dogs: [], puppy: null, truck: null };
 const all = [];   // every actor, for distance culling
@@ -79,9 +79,27 @@ export function setHosts(daily) {
     npcs.hosts[id] = place(seeded(h.name, { body: neighbourBody(h.name) }), x, z, h.face === "n" ? Math.PI : 0);
   }
 }
+// 2026-12-10 (user): "I did a job for a woman and it said get paid by Mr. X." The body used to be any grown-up picked
+// by a hash of the name. Now it matches the title: Mr. / Grandpa get a man's body, Ms. / Mrs. / Miss a woman's (a
+// family like the Nguyens either), and neighbours of the same sex are handed different bodies in house order.
+export const nameSex = (name) => /^(Mr\.|Grandpa|Uncle|Coach)\b/.test(name) ? "m" : /^(Ms\.|Mrs\.|Miss|Grandma|Auntie)\b/.test(name) ? "f" : null;
+let NB = null;
 function neighbourBody(name) {
-  const keep = new Set(Object.values(KEEPER_BODY));
-  const pool = ADULTS.filter((b) => !keep.has(b));
+  if (!NB) {
+    NB = {};
+    const keep = new Set(Object.values(KEEPER_BODY));
+    const pool = ADULTS.filter((b) => !keep.has(b));
+    const used = { m: 0, f: 0 };
+    for (const h of HOUSES) {
+      if (!NEIGHBORS[h.id]) continue;
+      const sx = nameSex(h.name) || (used.m <= used.f ? "m" : "f");
+      const mine = pool.filter((b) => TOWN[b].sex === sx);
+      NB[h.name] = mine[used[sx]++ % mine.length];
+    }
+  }
+  if (NB[name]) return NB[name];
+  const sx = nameSex(name), keep = new Set(Object.values(KEEPER_BODY));
+  const pool = ADULTS.filter((b) => !keep.has(b) && (!sx || TOWN[b].sex === sx));
   let hsh = 0; for (const ch of name) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
   return pool[hsh % pool.length];
 }

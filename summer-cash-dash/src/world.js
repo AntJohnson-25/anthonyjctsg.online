@@ -9,6 +9,7 @@ import { clamp, lerp } from "./util.js";
 import { setupSun, makeSky, skyColors, makeLawnLife } from "./look.js";
 import { setVehicleEnvLevel } from "./vehicles.js";
 import { buildTreehouse } from "./treehouse.js";
+import { buildHome } from "./home.js";
 
 // run fn with batch B set to surface kind k, then put the kind back
 const as = (B, k, fn) => { const k0 = B.k; B.as(k); fn(); B.as(k0); };
@@ -21,7 +22,8 @@ const C = {
 };
 
 export const world = {
-  scene: null, colliders: [], markers: {}, dyn: {}, signs: [], sun: null, hemi: null, rain: null, t: 0
+  scene: null, colliders: [], markers: {}, dyn: {}, signs: [], sun: null, hemi: null, rain: null, t: 0,
+  garageTops: {}   // house id -> its garage's roof + eave + door (hidden during the tidy job)
 };
 
 // ---------------------------------------------------------------- colliders
@@ -368,27 +370,35 @@ function houseLot(B, h) {
   const w = h.big ? 9.5 : 8, d = 7, ht = h.big ? 4.6 : 3.6, s = h.face === "n" ? -1 : 1;
   const fz = h.z + s * d / 2, bz = h.z - s * d / 2, ry = FACE[h.face];
   const shutter = shade(h.roof, 0.8), trim = 0xffffff;
-  as(B, SURF.siding, () => B.box(h.x, 0, h.z, w, ht, d, h.wall));
+  // 2026-12-10: the kid's own house is walk-in (home.js builds its walls, roof, windows, door and the inside); here it
+  // keeps only what's outside the walls: the foundation, porch, steps, window boxes, path, bushes, mailbox, tree, garage
+  const own = h.id === "home";
+  if (!own) as(B, SURF.siding, () => B.box(h.x, 0, h.z, w, ht, d, h.wall));
   as(B, SURF.stone, () => B.box(h.x, 0, h.z, w + 0.15, 0.45, d + 0.15, 0xadb5bd));          // stone foundation
   // corner boards + eaves (fascia) + roof
-  for (const cx of [-w / 2, w / 2]) for (const cz of [-d / 2, d / 2]) B.box(h.x + cx, 0.45, h.z + cz, 0.2, ht - 0.45, 0.2, trim);
-  B.box(h.x, ht - 0.05, h.z, w + 1.3, 0.22, d + 1.3, trim);
-  as(B, SURF.shingle, () => B.add(GEO.pyr, h.x, ht + 0.12, h.z, (w + 1.3) / Math.SQRT2, 2.4, (d + 1.3) / Math.SQRT2, h.roof));
-  as(B, SURF.brick, () => B.box(h.x + w / 4, ht + 0.6, h.z - s * 1.2, 0.8, 2.0, 0.8, 0xb5651d));
-  B.box(h.x + w / 4, ht + 2.6, h.z - s * 1.2, 0.95, 0.12, 0.95, 0x6c757d);
-  // front door: frame, panel door, knob; a porch roof on two posts; two steps
-  B.box(h.x, 0.3, fz + s * 0.04, 1.6, 2.35, 0.1, trim);
-  as(B, SURF.wood, () => B.box(h.x, 0.32, fz + s * 0.08, 1.25, 2.1, 0.1, 0x8b5a2b));
-  B.box(h.x + 0.42, 1.3, fz + s * 0.16, 0.1, 0.1, 0.08, 0xffd166);
-  B.box(h.x, 2.6, fz + s * 0.9, 2.8, 0.12, 1.9, trim);
-  as(B, SURF.shingle, () => B.add(GEO.box, h.x, 2.7, fz + s * 0.85, 3.0, 0.1, 2.1, h.roof, 0, s * 0.12));
-  for (const px of [-1.25, 1.25]) B.add(GEO.cyl8, h.x + px, 0.3, fz + s * 1.7, 0.09, 2.3, 0.09, trim);
+  if (!own) {
+    for (const cx of [-w / 2, w / 2]) for (const cz of [-d / 2, d / 2]) B.box(h.x + cx, 0.45, h.z + cz, 0.2, ht - 0.45, 0.2, trim);
+    B.box(h.x, ht - 0.05, h.z, w + 1.3, 0.22, d + 1.3, trim);
+    as(B, SURF.shingle, () => B.add(GEO.pyr, h.x, ht + 0.12, h.z, (w + 1.3) / Math.SQRT2, 2.4, (d + 1.3) / Math.SQRT2, h.roof));
+    as(B, SURF.brick, () => B.box(h.x + w / 4, ht + 0.6, h.z - s * 1.2, 0.8, 2.0, 0.8, 0xb5651d));
+    B.box(h.x + w / 4, ht + 2.6, h.z - s * 1.2, 0.95, 0.12, 0.95, 0x6c757d);
+    // front door: frame, panel door, knob
+    B.box(h.x, 0.3, fz + s * 0.04, 1.6, 2.35, 0.1, trim);
+    as(B, SURF.wood, () => B.box(h.x, 0.32, fz + s * 0.08, 1.25, 2.1, 0.1, 0x8b5a2b));
+    B.box(h.x + 0.42, 1.3, fz + s * 0.16, 0.1, 0.1, 0.08, 0xffd166);
+  }
+  // a porch roof on two posts (home.js has the home house's, so it drops away with the front wall); two steps
+  if (!own) {
+    B.box(h.x, 2.6, fz + s * 0.9, 2.8, 0.12, 1.9, trim);
+    as(B, SURF.shingle, () => B.add(GEO.box, h.x, 2.7, fz + s * 0.85, 3.0, 0.1, 2.1, h.roof, 0, s * 0.12));
+    for (const px of [-1.25, 1.25]) B.add(GEO.cyl8, h.x + px, 0.3, fz + s * 1.7, 0.09, 2.3, 0.09, trim);
+  }
   as(B, SURF.concrete, () => { B.box(h.x, 0, fz + s * 0.95, 2.8, 0.3, 1.9, 0xe9ecef); B.box(h.x, 0, fz + s * 2.1, 1.8, 0.15, 0.5, 0xe9ecef); });
   // windows: shutters on the front, a window box with flowers under the front ground-floor ones
   for (const z of [fz, bz]) {
     const sg = z === fz ? s : -s;
     for (const dx of [-w / 2 + 1.8, w / 2 - 1.8]) {
-      windowAt(B, h.x + dx, 1.25, z, 1.4, 1.2, [0, sg], z === fz ? shutter : undefined);
+      if (!own) windowAt(B, h.x + dx, 1.25, z, 1.4, 1.2, [0, sg], z === fz ? shutter : undefined);
       if (z === fz) {
         as(B, SURF.wood, () => B.box(h.x + dx, 0.82, z + sg * 0.22, 1.5, 0.28, 0.3, shutter));
         for (let k = 0; k < 5; k++) B.add(GEO.ball, h.x + dx - 0.6 + k * 0.3, 1.12, z + sg * 0.22, 0.12, 0.1, 0.12, [0xff5d8f, 0xffd60a, 0xffffff, 0xc77dff, 0xff9f1c][(k + Math.round(h.x)) % 5]);
@@ -396,8 +406,8 @@ function houseLot(B, h) {
     }
   }
   // the sides get a window each
-  for (const sx of [-1, 1]) windowAt(B, h.x + sx * w / 2, 1.25, h.z, 1.2, 1.1, [sx, 0]);
-  if (h.big) for (const dx of [-w / 2 + 1.8, w / 2 - 1.8]) windowAt(B, h.x + dx, 3.0, fz, 1.2, 0.95, [0, s], shutter);
+  if (!own) for (const sx of [-1, 1]) windowAt(B, h.x + sx * w / 2, 1.25, h.z, 1.2, 1.1, [sx, 0]);
+  if (h.big && !own) for (const dx of [-w / 2 + 1.8, w / 2 - 1.8]) windowAt(B, h.x + dx, 3.0, fz, 1.2, 0.95, [0, s], shutter);
   as(B, SURF.paver, () => B.flat(h.x, h.z + s * 5.25, 1.4, 3.5, 0xd8c7a0, 0.03));
   bush(B, h.x - 2.7, fz + s * 0.9, 1, 0x52b788); bush(B, h.x - 3.6, fz + s * 0.9, 0.8, 0x74c69d);
   bush(B, h.x + 2.9, fz + s * 0.9, 0.9, 0x40916c);
@@ -407,7 +417,7 @@ function houseLot(B, h) {
   B.add(GEO.cyl, h.x - 1.4, 1.3, h.z + s * 6.6 - 0.275, 0.175, 0.55, 0.175, h.roof, 0, Math.PI / 2);
   B.box(h.x - 1.2, 1.1, h.z + s * 6.75, 0.04, 0.3, 0.06, 0xe63946);
   tree(B, h.x + 2.6, h.z - s * 5.6, 0.9);
-  box(h.x, h.z, w, d);
+  if (!own) box(h.x, h.z, w, d);   // (home.js gives the home house wall colliders with the doorway open)
   garage(B, h);
 }
 
@@ -419,10 +429,14 @@ function garage(B, h) {
     B.box(gx, 0, gz - s * (gd / 2 - t / 2), gw, gh, t, h.wall);                                  // back wall
     for (const sx of [-1, 1]) B.box(gx + sx * (gw / 2 - t / 2), 0, gz, t, gh, gd, h.wall);         // side walls
   });
-  B.box(gx, gh, gz, gw + 0.4, 0.2, gd + 0.4, 0xffffff);                                            // eave
-  as(B, SURF.shingle, () => B.box(gx, gh + 0.2, gz, gw + 0.3, 0.25, gd + 0.3, h.roof));
-  B.box(gx, gh - 0.55, gfz - s * 0.12, gw - t * 2, 0.5, 0.12, 0xf1f3f5);                            // rolled-up door
-  B.box(gx, gh - 0.62, gfz + s * 0.02, gw, 0.12, 0.08, 0xffffff);                                  // header trim
+  // the roof, eave and rolled-up door are their own piece: the tidy-the-garage job lifts them off so you can see the
+  // shelf at the back and where each thing goes (user, 2026-12-10: "difficult to see where I was putting on the shelf")
+  const T = new Batch();
+  T.box(gx, gh, gz, gw + 0.4, 0.2, gd + 0.4, 0xffffff);                                            // eave
+  as(T, SURF.shingle, () => T.box(gx, gh + 0.2, gz, gw + 0.3, 0.25, gd + 0.3, h.roof));
+  T.box(gx, gh - 0.55, gfz - s * 0.12, gw - t * 2, 0.5, 0.12, 0xf1f3f5);                            // rolled-up door
+  T.box(gx, gh - 0.62, gfz + s * 0.02, gw, 0.12, 0.08, 0xffffff);                                  // header trim
+  const top = T.build(vcMat()); world.scene.add(top); world.garageTops[h.id] = top;
   as(B, SURF.concrete, () => {
     B.flat(gx, gz, gw - t * 2, gd - t, 0xced4da, 0.04);                                            // floor
     B.flat(gx, (gfz + walk) / 2, gw, Math.abs(walk - gfz) + 0.1, 0xdee2e6, 0.035);                 // driveway
@@ -744,6 +758,7 @@ export function buildWorld(scene) {
   as(B, SURF.grass, () => { for (let x = -187.5; x < 200; x += 25) for (let z = -187.5; z < 200; z += 25) B.flat(x, z, 25, 25, C.grass, 0); });
   roads(B);
   for (const h of HOUSES) houseLot(B, h);
+  buildHome(scene, world.colliders);   // the walk-in home house (home.js)
   // hedges between the residential lots
   for (const cx of [-40, 40]) for (const cz of [-40, 0]) {
     if (cx === 40 && cz === -40) continue;

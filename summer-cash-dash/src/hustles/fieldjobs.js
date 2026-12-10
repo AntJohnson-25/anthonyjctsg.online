@@ -106,6 +106,7 @@ export function startFieldJob(type, client, finish) {
 export function cancelFieldJob() {
   const j = G.job; if (!j) return;
   G.job = null;
+  if (j.top) j.top.visible = true;   // the garage roof comes back
   for (const o of j.parts) if (o.parent) o.parent.remove(o);
   for (const c of j.collider ? [j.collider, ...j.cols] : j.cols) { const i = world.colliders.indexOf(c); if (i >= 0) world.colliders.splice(i, 1); }
   if (j.hose && j.hose.geometry) j.hose.geometry.dispose();
@@ -185,23 +186,58 @@ function tint(j) {
   for (const m of j.mats) m.color.setRGB(0.62 + 0.38 * clean, 0.5 + 0.5 * clean, 0.38 + 0.62 * clean);
 }
 function scrub(j, side) {
-  side.dirt = Math.max(0, side.dirt - 0.25);
   G.yaw = Math.atan2(j.cx - G.pos.x, j.cz - G.pos.z);
   // a quick wipe (Run It Up's bartending arms read as scrubbing)
   const P = G.player;
   if (P && P.play && P.holding !== "seated") P.play("bartend", 1.5, 1.5);
+  wipe(j, side);
+}
+// one wipe on a side, by the kid (scrub) or by a business partner (partnerPlan): the mud fades, the paint brightens
+function wipe(j, side, who) {
+  if (side.dirt <= 0 || j.state !== "wash") return;
+  side.dirt = Math.max(0, side.dirt - 0.25);
   burst((side.x + j.cx) / 2, 1.0, (side.z + j.cz) / 2);
   sfx.tap();
   for (const b of side.blobs) b.material.opacity = side.dirt;
   tint(j);
   if (side.dirt === 0) {
-    side.r.visible = false; sfx.coin(); pop("✨ " + side.name + " clean!", "gain");
+    side.r.visible = false; sfx.coin(); pop("✨ " + (who ? who + " cleaned the " : "") + side.name + (who ? "!" : " clean!"), "gain");
     if (j.sides.every((q) => q.dirt === 0)) {
       j.state = "clean"; j.stars = j.t < 30 ? 3 : j.t < 55 ? 2 : 1;
       sfx.yay();
       toast(`Sparkling! Go tell ${j.client.name} it's done.`, { icon: "✨" });
     }
   }
+}
+
+// ---------------------------------------------------------------- a business partner on the job
+// 2026-12-10 (user, play test): "they need to work alongside us, not just delegate tasks." Where the partner goes for
+// the job you're on and what they do there; friends.js walks them over and runs it. me = the partner's own scratch
+// state. Returns null to just follow the kid.
+//   car wash: takes a dirty side away from you and really scrubs it (a wipe every ~2.4 s, same as one of your taps)
+//   water the roses: kneels at a bush away from you, pulling weeds
+//   tidy the garage: carries a box alongside you
+//   dog walk, mow: walks beside you
+export function partnerPlan(j, me, name) {
+  if (!j || j.state === "loading" || j.state === "paying") return null;
+  const far = (p) => Math.hypot(p.x - G.pos.x, p.z - G.pos.z);
+  if (j.type === "carwash" && j.sides && j.state === "wash") {
+    const dirty = j.sides.filter((q) => q.dirt > 0);
+    if (!dirty.length) return null;
+    // keep the side they're on unless it's clean or the kid walked up to it (and there's another to do)
+    if (!me.side || me.side.dirt <= 0 || (far(me.side) < 1.3 && dirty.length > 1)) {
+      me.side = dirty.filter((q) => far(q) >= 1.3).sort((a, b) => far(b) - far(a))[0] || dirty[0]; me.t = 0;
+    }
+    const side = me.side;
+    return { x: side.x, z: side.z, face: { x: j.cx, z: j.cz }, hold: "bartend",
+      work: (dt) => { me.t = (me.t || 0) + dt; if (me.t > 2.4) { me.t = 0; wipe(j, side, name); } } };
+  }
+  if (j.type === "water" && j.roses) {
+    if (!me.rose || far({ x: me.rose.sx, z: me.rose.sz }) < 1.3) me.rose = j.roses.slice().sort((a, b) => far({ x: b.sx, z: b.sz }) - far({ x: a.sx, z: a.sz }))[0];
+    return { x: me.rose.sx, z: me.rose.sz, face: { x: me.rose.x, z: me.rose.z }, hold: "kneel" };
+  }
+  if (j.type === "garage") return { carry: true, beside: true };
+  return { beside: true };
 }
 
 // ---------------------------------------------------------------- dog walk
@@ -464,6 +500,10 @@ async function tidyGarage(j) {
   const h = house(j.client.houseId), Y = yard(h), s = Y.s;
   await Promise.all([loadVehicle("shelf"), loadVehicle("box")]);
   if (G.job !== j) return;
+  // lift the garage's roof + door off for the job, so the shelf and every spot on it are in plain view (cancelFieldJob
+  // puts them back); j.Y lets main.js bring the camera in close while you're in or near the garage
+  j.top = world.garageTops[j.client.houseId]; if (j.top) j.top.visible = false;
+  j.Y = Y;
   // the shelf against the garage's back wall, facing the door
   const shz = Y.gz - s * (Y.gd / 2 - 0.18 - 0.5);
   j.shelf = prop(j, "shelf", Y.gx, shz, s > 0 ? 0 : Math.PI);

@@ -30,7 +30,10 @@ import { initHomeTrail, updateHomeTrail } from "./hometrail.js";
 import { initFieldJobs, updateFieldJobs, jobSpots, cancelFieldJob } from "./hustles/fieldjobs.js";
 import { TH, startClimb, startDown, stepTree, clampInside } from "./treehouse.js";
 import { placeFriends, updateFriends, friendSpots, friendSpot } from "./friends.js";
-import { sticker } from "./state.js";
+import { sticker, isTeen } from "./state.js";
+import { HOME, enterHome, leaveHome, walkIn, stepHome, settleHome, homeWalkTarget, homeView, homeSpots, homeDoorPos, homeY, insideFootprint, setBedroom, placeParents, updateParents, getUp } from "./home.js";
+import { openOnline, openBank, openInvest } from "./money.js";
+import { openWorkbench } from "./hustles/yardsale.js";
 
 // ---------------------------------------------------------------- renderer + scene
 const canvas = document.getElementById("game");
@@ -143,7 +146,7 @@ function syncRides() {
     // tell them once they're out in the town (the title screen may still be up)
     const hint = setInterval(() => { if (G.playing && !anyPanel()) { clearInterval(hint); if (!G.driving) toast("Your golf cart is parked in the driveway! Walk up and tap 🛺 to drive.", { icon: "🛺" }); } }, 4000);
   }
-  const kart = cartOwned() && !!G.driving, bike = !kart && S.dreamsOwned.includes("bike") && !G.tree;   // no bike up a ladder
+  const kart = cartOwned() && !!G.driving, bike = !kart && S.dreamsOwned.includes("bike") && !G.tree && !G.home;   // no bike up a ladder or indoors
   rides.kart.visible = cartOwned(); rides.bike.visible = bike;
   // parked: the cart lives in the scene (and blocks the way); driving: under the kid
   if (!world.colliders.includes(CART_COL)) world.colliders.push(CART_COL);
@@ -282,6 +285,8 @@ G.refreshWorld = () => {
 function interactables() {
   const L = [];
   const add = (id, x, z, icon, label, act, r = 2.6) => L.push({ id, x, z, icon, label, act, r });
+  // inside the house: only the things in there (home.js)
+  if (G.home) return homeSpots(G, HOME_ACTS);
   // up in the treehouse: only the things up there
   if (G.tree) {
     if (G.tree.ph !== "in") return L;
@@ -299,7 +304,8 @@ function interactables() {
   if (cartOwned() && !G.driving && G.cart) add("cart", G.cart.x, G.cart.z, "🛺", "Drive the golf cart", enterCart, 2.3);
   for (const hs of HOUSES) {
     if (hs.id === busy) continue;
-    if (hs.id === "home") { add("home", hs.fx, hs.fz, "🏠", "Go inside", SC.openHome); continue; }
+    // 2026-12-10: the house is walk-in now (walk through the door, or tap this to go in)
+    if (hs.id === "home") { add("home", hs.fx, hs.fz, "🏠", "Go inside", () => walkIn(G)); continue; }
     if (hs.id === "grandma") { add("grandma", hs.fx + 1, hs.fz, "👵", "Grandma Lou", () => openJob("grandma")); continue; }
     const sale = S.daily.sales[hs.id];
     if (sale && sale.some((it) => !it.sold)) add(hs.id, hs.sx, hs.sz, "🏷️", "Yard sale", () => openSale(hs.id), 2.8);
@@ -317,6 +323,11 @@ function interactables() {
   if (S.dreamsOwned.includes("treehouse") && !G.driving) add("thclimb", TH.base.x, TH.base.z, "🌳", "Climb up to the treehouse", () => { startClimb(G, player); sticker("treeclimb"); }, 1.8);
   return L;
 }
+// what the things in the house open (home.js homeSpots)
+const HOME_ACTS = {
+  openHome: SC.openHome, tv: SC.tvNews, workbench: openWorkbench, jars: SC.openJars, book: SC.moneyBook, computer: SC.openComputer,
+  bed: SC.confirmBed, online: openOnline, bank: openBank, invest: openInvest, isTeen, player: () => player
+};
 // The telescope: what you can see from up here (a little fun, and a money thought to take home)
 function treeScope() {
   const sights = [["🍦", "The ice cream truck is driving around town!"], ["🏊", "Kids are splashing at the pool. Hot days = lemonade days!"],
@@ -377,6 +388,10 @@ function onDayStart() {
   warnedLate = false;
   setHosts(S.daily);
   placeFriends();
+  // the kid's own room upstairs (a girl's or a boy's room, their name over the bed), Mom + Dad downstairs
+  const hd = heroDef(S.hero || "kid_f");
+  setBedroom(hd ? hd.sex : "f", S.name);
+  placeParents();
   G.refreshWorld();
   setSky(S.time, S.daily.weather);
   const W = E.WEATHER[S.daily.weather];
@@ -395,9 +410,10 @@ G.endDay = () => {
 };
 G.quit = () => { closeStand(); cancelFieldJob(); G.playing = false; S.pos = herePos(); leaveTree(); save(); SC.titleScreen(startGame); };
 // Where to save the kid: up in the treehouse (or on its ladder) counts as the foot of the ladder.
-function herePos() { return G.tree ? { x: TH.base.x, z: TH.base.z, yaw: Math.PI / 2 } : { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; }
-// Back on the ground at once (bedtime, quitting): no climb, the roof back on.
+function herePos() { return G.tree ? { x: TH.base.x, z: TH.base.z, yaw: Math.PI / 2 } : G.home ? homeDoorPos() : { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; }
+// Back on the ground at once (bedtime, quitting): no climb, the roof back on. (Out of the house too.)
 function leaveTree() {
+  if (G.home) { leaveHome(G, player, true); syncRides(); if (player) player.root.position.y = 0; }
   if (!G.tree) return;
   G.tree = null; G.pos.x = TH.base.x; G.pos.z = TH.base.z;
   if (player) { if (player.hold) { player.holding = null; player.hold(null); } if (player.body) player.body.rotation.y = 0; player.root.position.y = 0; }
@@ -443,7 +459,8 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   // the character line-up (select.js) has the screen to itself while it's open
-  if (G.sel) { G.sel.update(dt); renderer.render(G.sel.scene, G.sel.cam); return; }
+  // (it stands on the home lawn in the real town: keep the town ticking and the sun's shadows round the lawn)
+  if (G.sel) { G.sel.update(dt); updateWorld(dt, G.sel.cam); followSun(world.sunDir, G.sel.at.x, G.sel.at.z, dt); renderer.render(G.sel.scene, G.sel.cam); return; }
   pollInput(dt);
   if (G.playing && S && S.daily) {
     const block = blocking() || Mini.active;
@@ -474,6 +491,7 @@ function frame(now) {
     }
     updateNpcs(dt);
     updateFriends(dt);
+    updateParents(G, dt);
     updateStreets(dt);
     updateGuide(dt);
     updateHomeTrail(dt);
@@ -487,6 +505,8 @@ function frame(now) {
     Input.take("back");
   }
   updateCamera(dt);
+  homeView(G, G.home ? camera : null);   // inside: roof off, the floor above and the walls on the camera's side down
+  if (world.garageTops.home) world.garageTops.home.visible = !HOME.hideGarage;
   updateWorld(dt, camera);
   followSun(world.sunDir, G.pos.x, G.pos.z, dt);
   autoQuality(dt);
@@ -506,14 +526,21 @@ function movePlayer(dt) {
   if (G.driving) { driveCart(dt, mx, my, manual); return afterMove(dt, Math.abs(G.vel)); }
   // the treehouse ladder: the climb drives the kid (no walking until they're up)
   if (G.tree && G.tree.ph !== "in") { const s = stepTree(G, player, dt); return afterMove(dt, s); }
+  // lying in bed: stay put; push the stick to get up
+  if (G.home && G.home.lying) { if (manual) getUp(G, player); else return afterMove(dt, 0); }
+  const hw = G.home && G.home.path && !manual ? homeWalkTarget(G) : null;
   if (manual) {
-    G.auto = null;
+    G.auto = null; if (G.home) G.home.path = null;
     const fx = -Math.sin(G.camYaw), fz = -Math.cos(G.camYaw), rx = Math.cos(G.camYaw), rz = -Math.sin(G.camYaw);
     vx = rx * mx + fx * my; vz = rz * mx + fz * my;
     const m = Math.min(1, Math.hypot(mx, my));
-    sp = (G.tree ? 2.4 : speedNow()) * m;
+    sp = (G.tree ? 2.4 : G.home ? 2.8 : speedNow()) * m;
     const l = Math.hypot(vx, vz); vx /= l; vz /= l;
-  } else if (G.auto && G.auto.length && !G.tree) {
+  } else if (hw) {
+    // the house's ⬆️ / ⬇️ / 🚪 buttons walk you there (up or down the stairs, out of the door)
+    const dx = hw.x - G.pos.x, dz = hw.z - G.pos.z, d = Math.hypot(dx, dz) || 1;
+    vx = dx / d; vz = dz / d; sp = Math.min(2.6, d / dt);
+  } else if (G.auto && G.auto.length && !G.tree && !G.home) {
     const t = G.auto[0], dx = t.x - G.pos.x, dz = t.z - G.pos.z, d = Math.hypot(dx, dz);
     if (d < 0.7) { G.auto.shift(); if (!G.auto.length) G.auto = null; }
     else { vx = dx / d; vz = dz / d; sp = speedNow(); }
@@ -521,13 +548,19 @@ function movePlayer(dt) {
   if (sp > 0) {
     const ox = G.pos.x, oz = G.pos.z;
     G.pos.x += vx * sp * dt; G.pos.z += vz * sp * dt;
-    if (G.tree) clampInside(G.pos); else collide(G.pos, 0.4);
+    if (G.tree) clampInside(G.pos);
+    else if (G.home) { if (!stepHome(G, ox, oz, dt)) leaveHome(G, player, false); }
+    else {
+      collide(G.pos, 0.4);
+      // through the front door: inside the house
+      if (!G.driving && insideFootprint(G.pos.x, G.pos.z)) enterHome(G);
+    }
     // stuck on auto-walk (something in the way): skip to the next point
     if (G.auto && Math.hypot(G.pos.x - ox, G.pos.z - oz) < sp * dt * 0.2) { G.stuck = (G.stuck || 0) + dt; if (G.stuck > 0.8) { G.stuck = 0; G.auto.shift(); } } else G.stuck = 0;
     const want = Math.atan2(vx, vz);
     let dy = want - G.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
     G.yaw += dy * Math.min(1, dt * 12);
-  }
+  } else if (G.home) settleHome(G, dt);
   afterMove(dt, sp);
 }
 // Driving the golf cart: the stick picks the way to go (camera-relative, like walking); the cart speeds up and slows
@@ -566,7 +599,12 @@ function afterMove(dt, sp) {
     G.treeWas = !!G.tree; syncRides();
     world.markers.treehouse.visible = !G.tree && S.dreamsOwned.includes("treehouse");
   }
-  player.root.position.set(G.pos.x, (player.root.userData.lift || 0) + (G.tree ? G.tree.y : 0), G.pos.z);
+  if (!!G.home !== !!G.homeWas) {   // in / out of the house: no bike indoors; a hint the first time
+    G.homeWas = !!G.home; syncRides(); G.auto = null;
+    if (G.home && G.homeHint) { G.homeHint = false; toast("Welcome home! Your room is upstairs: walk up the stairs or tap ⬆️.", { icon: "🏠", ms: 5000 }); }
+  }
+  if (HOME.doorBar) HOME.doorBar.off = !G.driving;   // the cart doesn't fit through the front door
+  player.root.position.set(G.pos.x, (player.root.userData.lift || 0) + (G.tree ? G.tree.y : 0) + homeY(G), G.pos.z);
   player.root.rotation.y = G.yaw;
   // inside the treehouse the roof (and the oak's canopy) lift off so the camera can look down into the room
   const inside = !!(G.tree && (G.tree.ph === "in" || G.tree.ph === "down0" || (G.tree.ph === "over" && G.tree.t > 0.5)));
@@ -605,8 +643,14 @@ function updateGuide(dt) {
 const _t = new THREE.Vector3();
 function updateCamera(dt) {
   // up in the treehouse: closer, and looking down into the room over the walls
-  const up = G.tree ? G.tree.y : 0, inTree = !!(G.tree && G.tree.ph === "in");
-  G.camK = lerp(G.camK || 0, inTree ? 1 : 0, Math.min(1, dt * 3));
+  // in the house: the same close look-down view (the roof and the near walls drop away, home.js homeView)
+  const up = (G.tree ? G.tree.y : 0) + (G.home ? Math.min(homeY(G), HOME.UF) : 0), inTree = !!(G.tree && G.tree.ph === "in") || !!G.home;
+  // tidying a garage (its roof is lifted off): the same close, look-down view while you're in it or on the driveway
+  const Yg = G.job && G.job.type === "garage" && G.job.Y;
+  const inGarage = !!(Yg && Math.abs(G.pos.x - Yg.gx) < Yg.gw / 2 + 1.5 && Math.abs(G.pos.z - Yg.gz) < Yg.gd / 2 + 2.5);
+  G.camK = lerp(G.camK || 0, inTree || inGarage ? 1 : 0, Math.min(1, dt * 3));
+  // ...from the open door's side, so you look at the front of the shelf, not over the back wall
+  if (inGarage) { const want = Yg.s > 0 ? 0 : Math.PI, d = Math.atan2(Math.sin(want - G.camYaw), Math.cos(want - G.camYaw)); G.camYaw += d * Math.min(1, dt * 2.5); }
   const dist = lerp(G.camDist + (G.zoom || 0), 6.2 + Math.max(-1.5, Math.min(2, (G.zoom || 0) * 0.4)), G.camK), p = Math.max(G.camPitch, 0.95 * G.camK);
   _t.set(G.pos.x, 1.4 + up, G.pos.z);
   const cx = _t.x + Math.sin(G.camYaw) * Math.cos(p) * dist, cy = _t.y + Math.sin(p) * dist, cz = _t.z + Math.cos(G.camYaw) * Math.cos(p) * dist;

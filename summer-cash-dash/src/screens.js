@@ -133,7 +133,18 @@ export function openHome() {
   tile("🛏️", "Go to bed", late ? "End the day" : "It's still early!", () => { p.close(true); confirmBed(); }, late ? "hot" : "");
   p.body.append(grid);
 }
-function confirmBed() {
+// 2026-12-10: the laptop on the desk in your room (home.js): the online things in one place
+export function openComputer() {
+  const p = panel({ title: "My computer", icon: "💻", wide: true });
+  const grid = h("div", { class: "grid" });
+  const tile = (icon, name, sub, fn) => grid.append(h("button", { class: "tap card", onclick: () => { sfx.tap(); p.close(true); fn(); } }, h("div", { class: "ci" }, icon), h("div", { class: "cn" }, name), h("small", null, sub)));
+  tile("🏷️", "Bidaroo", "Sell online, with a grown-up", openOnline);
+  tile("🏦", "The bank", "Your CDs", openBank);
+  if (isTeen()) tile("🌱", "Sprout Invest", "Investing, with a grown-up", openInvest);
+  tile("📺", "Sunny Hollow News", "Weather + what's hot", tvNews);
+  p.body.append(grid);
+}
+export function confirmBed() {
   if (S.time >= 17) { G.endDay(); return; }
   const p = panel({ title: "Go to bed already?", icon: "🛏️", sayKey: "bed" });
   p.body.append(h("p", null, "It's only " + clockText() + ". You can still earn money today!"),
@@ -152,19 +163,20 @@ export function tvNews() {
 }
 
 // The treehouse bookshelf: one short money idea a day (matched to the kid's age)
+// (the last field = Grandma Lou's clip for that page, granny.js book_*)
 const BOOK = [
-  ["🐷", "Pay yourself first", "When you earn money, put some in your Save jar before you spend any. Future you says thanks!"],
-  ["🌱", "Money can grow", "Savings in the piggy bank or a bank CD earn interest: money that grows while you sleep."],
-  ["🧺", "Don't put all your eggs in one basket", "An index fund owns a little of lots of companies. If one has a bad day, the others help."],
-  ["📅", "Little and often", "Putting in the same small amount every day adds up, and you don't have to guess the best day."],
-  ["🤝", "Partners share", "Business partners agree on the split BEFORE they start. Then everyone's happy at the end."],
-  ["💻", "Watch the fees", "Selling online reaches more buyers, but fees and shipping come out of what you get."],
-  ["🏷️", "Buy low, sell high", "Buy something cheap, fix it up, sell it where it's worth the most. That's profit!"],
-  ["💝", "Giving feels good", "Sharing some of what you earn helps your whole town, and neighbors remember."]
+  ["🐷", "Pay yourself first", "When you earn money, put some in your Save jar before you spend any. Future you says thanks!", "book_payfirst"],
+  ["🌱", "Money can grow", "Savings in the piggy bank or a bank CD earn interest: money that grows while you sleep.", "book_grow"],
+  ["🧺", "Don't put all your eggs in one basket", "An index fund owns a little of lots of companies. If one has a bad day, the others help.", "book_eggs"],
+  ["📅", "Little and often", "Putting in the same small amount every day adds up, and you don't have to guess the best day.", "book_little"],
+  ["🤝", "Partners share", "Business partners agree on the split BEFORE they start. Then everyone's happy at the end.", "book_partners"],
+  ["💻", "Watch the fees", "Selling online reaches more buyers, but fees and shipping come out of what you get.", "book_fees"],
+  ["🏷️", "Buy low, sell high", "Buy something cheap, fix it up, sell it where it's worth the most. That's profit!", "book_buylow"],
+  ["💝", "Giving feels good", "Sharing some of what you earn helps your whole town, and neighbors remember.", "book_giving"]
 ];
 export function moneyBook() {
-  const [icon, title, text] = BOOK[(S.day + S.totals.videos) % BOOK.length];
-  const p = panel({ title, icon, sayKey: "book", sayText: title + ". " + text });
+  const [icon, title, text, key] = BOOK[(S.day + S.totals.videos) % BOOK.length];
+  const p = panel({ title, icon, sayKey: key, sayText: title + ". " + text });
   p.body.append(h("div", { class: "bigicon" }, icon), h("p", { class: "center big" }, text), btn("Cool!", () => p.close(), { icon: "👍", cls: "go" }));
 }
 
