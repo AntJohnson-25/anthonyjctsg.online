@@ -6,7 +6,7 @@
 //    you do. When she works a job, a stand or a sale with you, the money is split evenly at bedtime.
 //  - Her own personality: when she isn't helping she scrolls her phone or films herself dancing on a little tripod.
 //  - You can borrow money from her: the intro to interest (she charges a little every week).
-// ONE seam for who drives her (round 3 plan): cousin.driver = "ai" now; "net" later for GameDB two-player.
+// ONE seam for who drives her: cousin.driver = "ai" (this file) or "net" (your real cousin over GameDB: coop.js).
 import * as THREE from "three";
 import { G } from "./ctx.js";
 import { S, save, emit, tip, sticker, venture } from "./state.js";
@@ -22,6 +22,7 @@ import { panel, h, btn, coin, toast, confetti } from "./ui.js";
 import { sfx, speak } from "./audio.js";
 import { addVehicles } from "./solid.js";
 import { freeBodies, bodiesInUse, baseBody } from "./actors.js";
+import { inviteCousinPanel, hostingCousin, driveRemote, askLoan, sendLedger, guestName } from "./coop.js";
 // her golf cart is solid to people
 addVehicles((box) => { if (C && C.cartObj && C.cartObj.visible) box(C.cartObj.position.x, C.cartObj.position.z, C.cartObj.rotation.y, 2.6, 1.4, C.cartObj); });
 
@@ -41,7 +42,7 @@ export const LOAN_RATE = 0.1;   // per week ("each week is a month"): $1 for eve
 export function cousinFor(hero) { return hero === "nala" ? "elle" : hero === "elle" ? "nala" : Math.random() < 0.5 ? "nala" : "elle"; }
 // Make sure this save has a cousin (older saves get one too).
 export function ensureCousin() {
-  if (S.cousin) return S.cousin;
+  if (S.cousin) { if (S.cousin.driver === "net" && !hostingCousin()) S.cousin.driver = "ai"; return S.cousin; }   // (a reload ends a visit)
   const r = Math.random();
   S.cousin = { id: cousinFor(S.hero), mood: r < 1 / 3 ? "relax" : r < 2 / 3 ? "some" : "helper", arrived: false, wallet: 40, loan: null, made: 0, driver: "ai" };
   save();
@@ -76,13 +77,24 @@ export function placeCousin() {
   G.scene.add(a.root);
   C = { f: { id: "cousin", name: d.name }, a, me: {}, cart: null, cartObj: null, act: null, actT: 4, idleT: 0 };
 }
-const helping = () => !!(S.today && S.today.cousinHelps);
+// (your real cousin decides for herself: near you while you work = helping)
+const helping = () => hostingCousin() || !!(S.today && S.today.cousinHelps);
 // Is she working with you right now (money splits 50/50)?
 export function cousinWorking() {
   if (!C || !helping() || !C.a.root.visible) return false;
   const d = Math.hypot(C.a.root.position.x - G.pos.x, C.a.root.position.z - G.pos.z);
   return d < 8 && !!(G.stand || G.job || G.saleOpen);
 }
+G.cousinWorkingNow = cousinWorking;
+// your real cousin left: she's back by your side, doing her own thing
+G.cousinBack = () => {
+  if (!C) return;
+  const a = C.a; endAct();
+  if (C.cartObj) C.cartObj.visible = false;
+  C.cart = false;
+  if (a.hold) { a.holding = null; a.hold(null); }
+  a.root.position.set(G.pos.x - Math.sin(G.yaw) * 1.8, 0, G.pos.z - Math.cos(G.yaw) * 1.8);
+};
 
 // ---------------------------------------------------------------- where she goes
 function cousinGoal(o) {
@@ -184,7 +196,10 @@ export function updateCousin(dt) {
   if (!C || !S || !S.cousin || !S.cousin.arrived) return;
   if (G.scenePlaced && G.scenePlaced.has(C.a)) { C.a.update(dt, 0); return; }   // the evening has her (evening.js)
   const a = C.a;
-  if (S.cousin.driver !== "ai") { a.update(dt, 0); return; }   // (later: GameDB moves her)
+  if (S.cousin.driver === "net") {   // your real cousin is playing her (coop.js)
+    if (hostingCousin()) { a.root.visible = true; endAct(); driveRemote(C, G.netCousin(), dt); return; }
+    S.cousin.driver = "ai";
+  }
   if (updateCart(dt)) return;
   // in the house: she's inside too (the living room, or your room if you're upstairs), on her phone
   if (G.home) {
@@ -215,13 +230,20 @@ export function updateCousin(dt) {
 
 // ---------------------------------------------------------------- the money: bedtime split + the loan
 // state.js earn() calls this: money made while she worked with you counts toward her half.
-export function cousinEarnHook(n) { if (cousinWorking()) S.today.cousinMade = (S.today.cousinMade || 0) + n; }
+export function cousinEarnHook(n) {
+  if (!cousinWorking()) return;
+  S.today.cousinMade = (S.today.cousinMade || 0) + n;
+  if (hostingCousin()) S.today.cousinNet = (S.today.cousinNet || 0) + n;   // (made with your REAL cousin: their half goes to their game)
+}
 // at bedtime (state.js endDay): her half of what you made together
 export function cousinShare() {
   const made = (S.today && S.today.cousinMade) || 0;
   if (!made) return null;
   const share = Math.min(S.wallet, Math.floor(made / 2));
-  S.wallet -= share; S.cousin.wallet += share; S.cousin.made += share;
+  // the part made with your real cousin goes to their own game (coop.js: live, and in their mailbox)
+  const net = Math.min(share, Math.floor(((S.today && S.today.cousinNet) || 0) / 2));
+  S.wallet -= share; S.cousin.wallet += share - net; S.cousin.made += share;
+  if (net > 0 && S.cousin.net) { S.cousin.net.paid += net; sendLedger(); }
   S.today.spent.cousin = (S.today.spent.cousin || 0) + share;
   return { name: cousinName(), made, share };
 }
@@ -232,7 +254,20 @@ export function loanWeek() {
   L.owed += i; L.interest = (L.interest || 0) + i;
   return i;
 }
+// your real cousin lent you money (coop.js, after they said yes)
+G.loanFromNet = (n) => {
+  const c = S.cousin;
+  S.wallet += n;
+  c.loan = c.loan || { owed: 0, borrowed: 0, interest: 0, day: S.day };
+  c.loan.owed += n; c.loan.borrowed += n; c.loan.net = true;
+  emit("money", n); sfx.coin && sfx.coin(); save(); G.hud && G.hud();
+  toast(`${guestName() || cousinName()} lent you $${n}! You owe $${c.loan.owed}.`, { icon: "💵" });
+  tip("loan", "Borrowing costs money! The extra you pay back is called interest.");
+  sticker("borrow");
+  sendLedger();
+};
 function borrow(n) {
+  if (hostingCousin()) { askLoan(n); return; }   // your real cousin says yes or no
   const c = S.cousin;
   if (c.wallet < n) { toast(`${cousinName()} only has $${c.wallet}.`, { icon: "👛" }); return; }
   c.wallet -= n; S.wallet += n;
@@ -247,10 +282,12 @@ function repay(n) {
   const c = S.cousin, L = c.loan; if (!L) return;
   n = Math.min(n, L.owed, S.wallet);
   if (n <= 0) { toast("Not enough in your wallet!", { icon: "👛" }); return; }
-  S.wallet -= n; c.wallet += n; L.owed -= n;
+  S.wallet -= n; L.owed -= n;
+  if (L.net && c.net) c.net.paid += n; else c.wallet += n;   // (a loan from your real cousin is paid back to their game)
   emit("money", -n);
   if (L.owed <= 0) { toast(`Paid ${cousinName()} back! You paid $${L.interest} in interest.`, { icon: "🤝" }); confetti(40); sfx.yay(); c.loan = null; tip("debtfree", "Paying back what you borrow, fast, means less interest!"); }
   save(); G.hud && G.hud();
+  if (L.net) sendLedger();
 }
 
 // ---------------------------------------------------------------- talking to her
@@ -262,10 +299,10 @@ export function talkCousin() {
     some: ["Maybe I'll help today... what's the job?", "If it's fun, I'm in! 🤷", "Can we take a selfie break first? 🤳"],
     helper: ["What are we doing next, boss? 💪", "Let's sell ALL the lemonade! 🍋", "Teamwork makes the dream work!"]
   }[c.mood];
-  const p = panel({ title: d.name, icon: d.icon, sayKey: "cousin" });
+  const p = panel({ title: hostingCousin() ? `${d.name} (${guestName()})` : d.name, icon: d.icon, sayKey: "cousin" });
   p.body.append(h("p", { class: "say" }, lines[Math.floor(Math.random() * lines.length)]),
     h("p", { class: "center" }, helping() ? "🤝 She's helping today: what you make together is split 50/50." : "😎 She's taking it easy today."),
-    h("p", { class: "center" }, `${d.name}'s money: `, coin(c.wallet, true)));
+    h("p", { class: "center" }, `${d.name}'s money: `, coin(hostingCousin() ? G.netWallet() : c.wallet, true)));
   const row = h("div", { class: "row wrap" });
   const L = c.loan;
   if (L) p.body.append(h("div", { class: "rtotal" }, "You owe her ", coin(L.owed, true), L.interest ? ` (incl. $${L.interest} interest)` : ""));
@@ -277,15 +314,18 @@ export function talkCousin() {
     if (yes) { S.today.cousinHelps = true; toast(`${d.name}: "Fiiine, I'll help!" 🤝`, { icon: d.icon }); } else toast(`${d.name}: "Maybe tomorrow!" 😎`, { icon: d.icon });
   }, { icon: "🙏" }));
   row.append(btn("Dance together", () => { p.close(true); G.danceParty && G.danceParty("cousin"); }, { icon: "💃" }));
+  // GameDB two-player: your real cousin plays her (coop.js)
+  row.append(btn(hostingCousin() ? `${guestName()} is playing!` : "Play with my real cousin", () => { p.close(true); inviteCousinPanel(); }, { icon: "📲" }));
   p.body.append(row);
 }
 function loanPanel() {
   const c = S.cousin, d = cousinDef();
   const p = panel({ title: "Borrow from " + d.name, icon: "💵", sayKey: "loanask", wide: true });
+  const has = hostingCousin() ? G.netWallet() : c.wallet;
   p.body.append(h("p", { class: "say" }, `"Sure, I'll lend you some. But every week you owe me a little extra: $1 for every $10. That's interest!"`),
-    h("p", { class: "center" }, `${d.name} has `, coin(c.wallet, true), "."));
+    h("p", { class: "center" }, `${d.name} has `, coin(has, true), "."));
   const row = h("div", { class: "row wrap" });
-  for (const n of [5, 10, 20, 30]) row.append(btn("$" + n, () => { p.close(true); borrow(n); }, { icon: "💵", disabled: c.wallet < n }));
+  for (const n of [5, 10, 20, 30]) row.append(btn("$" + n, () => { p.close(true); borrow(n); }, { icon: "💵", disabled: has < n }));
   p.body.append(row, h("p", { class: "fine" }, `Borrow $20 and keep it 2 weeks: you pay back $${20 + 2 + 2}.`));
 }
 function repayPanel() {

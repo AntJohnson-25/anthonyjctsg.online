@@ -47,6 +47,16 @@ function ensure(p) {
 }
 export function use(i) { slot = i; S = ensure(profiles()[i]); return S; }
 export function save() { if (S && slot >= 0) { profiles()[slot] = S; store(); } }
+// 2026-12-10 cousin two-player (coop.js): a visiting cousin plays in a stand-in save for the host's day (never stored);
+// only their wallet changes, in their real save.
+let realSlot = -1;
+export function visitAs(tmp) { realSlot = slot; slot = -1; S = ensure(tmp); }
+export function realSave() { return realSlot >= 0 ? profiles()[realSlot] : S; }
+export function creditReal(n) {
+  const p = realSave(); if (!p) return;
+  p.wallet = Math.max(0, p.wallet + n);
+  if (realSlot >= 0) store(); else save();
+}
 
 // 4 things, +2 for the big backpack, +4 for a wagon, +4 more for the big wagon (econ.js UPGRADES .bag)
 export const capacity = () => E.BAG_BASE + E.BAG_UPS.reduce((n, id) => n + (S.upgrades[id] ? E.UPGRADES[id].bag : 0), 0);

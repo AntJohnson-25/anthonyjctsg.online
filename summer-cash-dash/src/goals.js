@@ -3,6 +3,7 @@
 import * as E from "./econ.js";
 import { S } from "./state.js";
 import { G } from "./ctx.js";
+import { visiting, visitGoal } from "./coop.js";
 
 const best = (it) => E.bestOffer(it, S.daily.market, S.day).shop;
 export const GOALS = [
@@ -19,6 +20,7 @@ export const GOALS = [
 export function currentGoal() {
   // a job out in the town (car wash, dog walk) says what's next
   if (G.job && G.job.goal) return G.job.goal();
+  if (visiting()) return visitGoal();   // playing as the cousin in their town (coop.js)
   if (G.evening) return { icon: "🏠", text: "Family time!", target: null };   // dinner, dance, play, bed (evening.js)
   if (S.time >= 18.5) return { icon: "🌙", text: "It's getting late! Go home to bed", target: "home", late: true };
   while (S.tutorial < GOALS.length && GOALS[S.tutorial].done()) S.tutorial++;

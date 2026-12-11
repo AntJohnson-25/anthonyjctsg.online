@@ -41,6 +41,7 @@ import { startEvening, updateEvening, danceParty, DINNER } from "./evening.js";
 import { rollSick, sickMorning, updateSick, sickSpeed, isSick, choreSpots, offerChores, choreDone, clearChores, poolSpot, clampPool, swimLift } from "./life.js";
 import { toW as homeToW } from "./home.js";
 import { solidFrame, avoid, addVehicles } from "./solid.js";
+import { INVITE, joinVisit, beginVisit, placeHost, visiting, hostSpot, leaveVisit, updateCoop, checkMailbox, hostNewDay } from "./coop.js";
 // your cart while you drive it is solid to everyone else (parked, it's a world collider: CART_COL)
 addVehicles((box) => { if (G.driving && player) box(G.pos.x, G.pos.z, G.yaw, 2.6, 1.4, player.root); });
 hooks.earn = cousinEarnHook; hooks.share = cousinShare; hooks.week = loanWeek;
@@ -56,6 +57,8 @@ setupRenderer(renderer);
 initVehicleEnv(renderer);
 // auto: after the first few seconds of play, if frames average under ~24 fps for 6 s, the sun's shadows go
 // (the biggest cost) and the pixel ratio drops to 1
+// dev only: ?norender=1 runs the game without drawing it (two copies side by side in the two-player check)
+G.noRender = new URLSearchParams(location.search).get("norender") === "1";
 const AQ = { t: 0, n: 0, sum: 0, done: GFX !== "auto" };
 function autoQuality(dt) {
   if (AQ.done || !G.playing) return;
@@ -210,6 +213,7 @@ G.resolve = (id) => {
   const sp = SPOTS[id]; if (sp) return { x: sp.x, z: sp.z, label: sp.name };
   if (id === "treehouse") return { x: TH.base.x, z: TH.base.z, label: "Treehouse" };
   if (id.startsWith("friend_")) return friendSpot(id.slice(7));
+  if (id === "cousinhost") return G.coopHostSpot && G.coopHostSpot();   // your cousin's kid (two-player: coop.js)
   return null;
 };
 const dist = (t) => Math.hypot(t.x - G.pos.x, t.z - G.pos.z);
@@ -300,6 +304,12 @@ function interactables() {
   const add = (id, x, z, icon, label, act, r = 2.6) => L.push({ id, x, z, icon, label, act, r });
   // inside the house: only the things in there (home.js)
   if (G.evening || G.cutscene) return L;   // a scene is running (evening.js / the cousin's arrival)
+  // visiting a cousin's town (two-player): talk to them, and drive your cart. Their town's money stays theirs.
+  if (visiting()) {
+    const hz = hostSpot(); if (hz) L.push(hz);
+    if (!G.driving && G.cart) add("cart", G.cart.x, G.cart.z, "🛺", "Drive the golf cart", enterCart, 2.3);
+    return L;
+  }
   if (G.swim) return [poolSpot()];
   if (G.home) {
     const hs = homeSpots(G, HOME_ACTS);
@@ -411,6 +421,7 @@ function onDayStart() {
   warnedLate = false;
   ensureCousin();
   cousinDay();     // your cousin first, then the friends (nobody on the map twice: actors.js)
+  hostNewDay();    // (your real cousin's screen follows: coop.js)
   setHosts(S.daily);
   placeFriends();
   // the kid's own room upstairs (a girl's or a boy's room, their name over the bed), Mom + Dad downstairs
@@ -450,7 +461,7 @@ function finishDayNow() {
   G.camYaw = Math.PI;
   SC.recap(() => { G.ending = false; onDayStart(); });
 }
-G.quit = () => { closeStand(); cancelFieldJob(); G.playing = false; S.pos = herePos(); leaveTree(); save(); SC.titleScreen(startGame); };
+G.quit = () => { if (visiting()) { leaveVisit(); return; } closeStand(); cancelFieldJob(); G.playing = false; S.pos = herePos(); leaveTree(); save(); SC.titleScreen(startGame); };
 // Where to save the kid: up in the treehouse (or on its ladder) counts as the foot of the ladder.
 function herePos() { return G.tree ? { x: TH.base.x, z: TH.base.z, yaw: Math.PI / 2 } : G.home ? homeDoorPos() : { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; }
 // Back on the ground at once (bedtime, quitting): no climb, the roof back on. (Out of the house too.)
@@ -465,6 +476,17 @@ G.playSecs = 0;
 G.resetTimer = () => { G.playSecs = 0; };
 
 async function startGame() {
+  // a cousin's link (?cousin=CODE): join their town as their cousin (coop.js), once
+  if (INVITE && !G.visitTried) {
+    G.visitTried = true;
+    const p = panel({ title: "Joining your cousin...", icon: "📲", noClose: true });
+    p.body.append(h("p", { class: "center" }, "Finding your cousin's game. This can take a few seconds."));
+    const w = await joinVisit(INVITE);
+    p.close(true);
+    if (w) return startVisit(w);
+    toast("Couldn't find your cousin's game. Ask them to open it again and send a new link!", { icon: "📶", ms: 6000 });
+  }
+  checkMailbox();   // money a cousin sent while you were away (coop.js)
   // the character file is ~1 MB: load it (with the shared clips) before the day starts
   const load = document.getElementById("loading");
   if (load) load.style.display = "";
@@ -494,6 +516,24 @@ async function startGame() {
   if (!S.dream && S.dreamsOwned.length < Object.keys(E.DREAMS).length) SC.pickDream(false, go); else go();
 }
 
+// Playing as the cousin in someone else's town (coop.js): their day, their weather, their clock; your money.
+async function startVisit(w) {
+  beginVisit(w);
+  try { await loadBody(S.hero); } catch (e) { console.warn("character:", e.message); }
+  makePlayer();
+  if (!G.townLoading) { G.townLoading = true; loadTown(upgradeActors, ["elder_f_t", ...Object.values(KEEPER_BODY)]); loadStreets(["golfcart"], (id) => { meshyRide(id); syncRides(); }); }
+  G.pos.x = S.pos.x; G.pos.z = S.pos.z; G.yaw = S.pos.yaw || 0; G.camYaw = G.yaw + Math.PI;
+  G.playing = true; G.playSecs = 0;
+  Music.scene("play");
+  document.body.classList.add("playing");
+  visitDay();
+  placeHost();
+  const v = G.visitInfo();
+  toast(`You're ${heroDef(S.hero) ? heroDef(S.hero).name : "the cousin"} in ${v.hostName}'s town! Stay close and help out. 🤝`, { icon: "📲", ms: 6000 });
+}
+function visitDay() { setHosts(S.daily); G.refreshWorld(); setSky(S.time, S.daily.weather); }
+G.visitNewDay = visitDay;
+
 // ---------------------------------------------------------------- the loop
 let nearest = null, last = performance.now(), saveT = 0, hudT = 0;
 const clock = { warned: false };
@@ -515,7 +555,7 @@ function frame(now) {
       if (Input.take("bag")) openBackpack();
       movePlayer(dt);
       // clock
-      if (!G.ending) {
+      if (!G.ending && !visiting()) {   // (visiting: the clock is your cousin's, coop.js)
         S.time += dt * (E.DAY_END - E.DAY_START) / E.DAY_SECONDS;
         if (S.time >= 18.5 && !warnedLate) { warnedLate = true; toast("It's getting late! Head home soon. 🏠", { icon: "🌙", say: true, key: "late" }); }
         // 7 pm: Mom calls you home for dinner (evening.js); the clock stops at 8 while the evening plays out
@@ -540,6 +580,7 @@ function frame(now) {
     updateNpcs(dt);
     updateFriends(dt);
     updateCousin(dt);
+    updateCoop(dt);
     updateEvening(dt);
     updateSick(dt);
     updateParents(G, dt);
@@ -561,7 +602,7 @@ function frame(now) {
   updateWorld(dt, camera);
   followSun(world.sunDir, G.pos.x, G.pos.z, dt);
   autoQuality(dt);
-  renderer.render(scene, camera);
+  if (!G.noRender) renderer.render(scene, camera);
 }
 
 const _f = new THREE.Vector3();
