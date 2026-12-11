@@ -16,13 +16,15 @@ import { partnerPlan } from "./hustles/fieldjobs.js";
 import { phoneInHand, makeTripod } from "./props.js";
 import { loadVehicle, makeVehicle, vehicleReady } from "./vehicles.js";
 import { house } from "./town.js";
+import { TH, startClimb, startDown, stepTree, clampInside } from "./treehouse.js";
+import { POOLW, POOLGATE, clampPool } from "./life.js";
 import { PARENTS, ELLE_READY } from "./bodies.js";
 import { placeActor } from "./home.js";
 import { panel, h, btn, coin, toast, confetti } from "./ui.js";
 import { sfx, speak } from "./audio.js";
 import { addVehicles } from "./solid.js";
 import { freeBodies, bodiesInUse, baseBody } from "./actors.js";
-import { inviteCousinPanel, hostingCousin, driveRemote, askLoan, sendLedger, guestName } from "./coop.js";
+import { inviteCousinPanel, hostingCousin, driveRemote, askLoan, sendLedger, guestName, sendTreat, askTreat } from "./coop.js";
 // her golf cart is solid to people
 addVehicles((box) => { if (C && C.cartObj && C.cartObj.visible) box(C.cartObj.position.x, C.cartObj.position.z, C.cartObj.rotation.y, 2.6, 1.4, C.cartObj); });
 
@@ -76,6 +78,7 @@ export function placeCousin() {
   a.root.visible = !!S.cousin.arrived;
   G.scene.add(a.root);
   C = { f: { id: "cousin", name: d.name }, a, me: {}, cart: null, cartObj: null, act: null, actT: 4, idleT: 0 };
+  T.tree = null;   // (a new day: she starts on the ground)
 }
 // (your real cousin decides for herself: near you while you work = helping)
 const helping = () => hostingCousin() || !!(S.today && S.today.cousinHelps);
@@ -190,16 +193,82 @@ function updateCart(dt) {
   return false;
 }
 
+// ---------------------------------------------------------------- the treehouse
+// 2026-12-10 (user: "cousin should be able to climb into the tree house as well"): when you go up, she walks to the
+// ladder and climbs up after you (once the ladder is clear), stays near you up there, and climbs down after you.
+// She uses the same climb as you (treehouse.js works on any { tree, pos, yaw } + a body with hold/play).
+const T = { tree: null, pos: { x: 0, z: 0 }, yaw: 0 };
+G.cousinOnLadder = () => !!(T.tree && T.tree.ph !== "in");
+G.cousinTree = () => T.tree;
+function treeReset() {
+  if (!T.tree || !C) return;
+  T.tree = null;
+  const a = C.a;
+  if (a.hold) { a.holding = null; a.hold(null); }
+  if (a.body) a.body.rotation.y = 0;
+  a.root.position.set(TH.base.x + 0.6, 0, TH.base.z + 0.8);
+}
+function treeStep(dt) {
+  const a = C.a, you = G.tree;
+  if (!T.tree) {
+    if (!you || G.driving) return false;
+    endAct();
+    const bx = TH.base.x + 0.15, bz = TH.base.z + 0.9, p = a.root.position;
+    // at the foot of the ladder and you're up (the ladder's clear): up she goes
+    if (Math.hypot(p.x - bx, p.z - bz) < 0.8 && you.ph === "in") {
+      phoneInHand(a, false);
+      T.pos.x = p.x; T.pos.z = p.z; T.yaw = a.root.rotation.y;
+      startClimb(T, a);
+    } else {
+      // walk over (from far off: she turns up at the ladder)
+      if (Math.hypot(p.x - bx, p.z - bz) > 30) p.set(bx, 0, bz);
+      // (followStep only waits at the foot while you're up: walk her straight there)
+      const dx = bx - p.x, dz = bz - p.z, d = Math.hypot(dx, dz), want = Math.min(4.2, d * 2.2 + 0.6);
+      if (d > 0.3) { const st = Math.min(d, want * dt); p.x += dx / d * st; p.z += dz / d * st; p.y = 0; a.root.rotation.y = Math.atan2(dx, dz); }
+      if (C.holding) { C.holding = null; if (a.hold) a.hold(null); }
+      a.update(dt, d > 0.3 ? want : 0);
+      return true;
+    }
+  }
+  const s = T.tree;
+  if (s.ph !== "in") {   // on the ladder (or hauling over the top)
+    const sp = stepTree(T, a, dt);
+    if (!T.tree) { a.root.position.set(T.pos.x, 0, T.pos.z); a.root.rotation.y = T.yaw; a.update(dt, 0); return true; }
+    a.root.position.set(T.pos.x, T.tree.y, T.pos.z); a.root.rotation.y = T.yaw;
+    a.update(dt, sp);
+    return true;
+  }
+  // up there: you've gone down (and the ladder's clear): she follows
+  if (!you) { startDown(T, a); a.update(dt, 0); return true; }
+  // near you, a step to your side (you on the ladder: she waits up here)
+  let sp = 0;
+  if (you.ph === "in") {
+    const gx = G.pos.x + Math.cos(G.yaw) * 1.0, gz = G.pos.z - Math.sin(G.yaw) * 1.0;
+    const dx = gx - T.pos.x, dz = gz - T.pos.z, d = Math.hypot(dx, dz);
+    if (d > 0.5) {
+      const step = Math.min(d, 2.4 * dt);
+      T.pos.x += dx / d * step; T.pos.z += dz / d * step; sp = 2.4;
+      T.yaw += Math.atan2(Math.sin(Math.atan2(dx, dz) - T.yaw), Math.cos(Math.atan2(dx, dz) - T.yaw)) * Math.min(1, dt * 8);
+    }
+    clampInside(T.pos);
+  }
+  a.root.position.set(T.pos.x, TH.FY, T.pos.z); a.root.rotation.y = T.yaw;
+  a.update(dt, sp);
+  return true;
+}
+
 // ---------------------------------------------------------------- every frame
 export function updateCousin(dt) {
   if (G.cutscene) { G.cutscene(dt); return; }
   if (!C || !S || !S.cousin || !S.cousin.arrived) return;
-  if (G.scenePlaced && G.scenePlaced.has(C.a)) { C.a.update(dt, 0); return; }   // the evening has her (evening.js)
+  if (G.scenePlaced && G.scenePlaced.has(C.a)) { treeReset(); if (C.swim) { C.swim = false; swimY = 0; } C.a.update(dt, 0); return; }   // the evening has her (evening.js)
   const a = C.a;
   if (S.cousin.driver === "net") {   // your real cousin is playing her (coop.js)
-    if (hostingCousin()) { a.root.visible = true; endAct(); driveRemote(C, G.netCousin(), dt); return; }
+    if (hostingCousin()) { treeReset(); a.root.visible = true; endAct(); driveRemote(C, G.netCousin(), dt); return; }
     S.cousin.driver = "ai";
   }
+  if (treeStep(dt)) return;
+  if (swimStep(dt)) return;
   if (updateCart(dt)) return;
   // in the house: she's inside too (the living room, or your room if you're upstairs), on her phone
   if (G.home) {
@@ -428,3 +497,73 @@ export async function cousinArrives(done) {
     done && done();
   };
 }
+
+// ---------------------------------------------------------------- ice cream + the pool, together
+// 2026-12-10 (user: "cousins need to be able to be a part of everything the character does from ice cream truck to
+// swimming, ice cream we should be able to treat them and vice versa")
+const near12 = (p) => Math.hypot(p.x - G.pos.x, p.z - G.pos.z) < 12;
+// who's with you at the truck: your cousin (AI, or your real cousin), or, visiting, the kid whose town it is
+G.cousinIce = () => {
+  const v = G.visitInfo && G.visitInfo();
+  if (v) return v.host && near12(v.host.a.root.position) ? { name: v.hostName, real: true, a: v.host.a } : null;
+  if (!C || !S.cousin || !S.cousin.arrived || !C.a.root.visible || !near12(C.a.root.position)) return null;
+  return { name: hostingCousin() ? guestName() : cousinName(), real: hostingCousin(), a: C.a };
+};
+// you bought them one
+G.treatCousin = () => {
+  const ice = G.cousinIce(); if (!ice) return;
+  if (ice.real) sendTreat();
+  ice.a.emote && ice.a.emote("🍦", 2.5);
+  if (!ice.real && C) { C.a.cheer && C.a.cheer(); S.cousin.treated = (S.cousin.treated || 0) + 1; save(); }
+};
+// "will you treat me?": your real cousin decides on their screen; the AI cousin pays from her own wallet if she can
+G.askCousinTreat = () => {
+  const ice = G.cousinIce(); if (!ice) return;
+  if (ice.real) { askTreat(); return; }
+  const c = S.cousin, name = cousinName();
+  // she's more generous if you've treated her before
+  const yes = c.wallet >= 2 && Math.random() < Math.min(0.95, MOODS[c.mood].help + 0.35 + (c.treated ? 0.2 : 0));
+  if (yes) {
+    c.wallet -= 2; save();
+    C.a.emote && C.a.emote("🍦", 2.5);
+    G.iceRush(name);
+  } else toast(`${name}: "${c.wallet < 2 ? "I'm out of money! Sorry! 😅" : "I'm saving up! Maybe next time? 😊"}"`, { icon: "🍦", ms: 3500 });
+};
+
+// The pool: when you swim, she jumps in too (her own $2 if she has it), swims along beside you, treads water when you
+// stop, and climbs out when you do.
+let swimY = 0;
+function swimStep(dt) {
+  const a = C.a, p = a.root.position;
+  if (!G.swim) {
+    if (!C.swim) return false;
+    C.swim = false; swimY = 0;
+    C.holding = null; if (a.hold) a.hold(null);
+    p.set(POOLGATE.x - 1.3, 0, POOLGATE.z + 0.3);
+    return false;
+  }
+  if (!C.swim) {
+    if (Math.hypot(p.x - POOLGATE.x, p.z - POOLGATE.z) > 30) return false;   // left far behind: she walks over first
+    C.swim = true; endAct(); phoneInHand(a, false);
+    if (!S.today.cousinPool) { S.today.cousinPool = true; if (S.cousin.wallet >= 2) S.cousin.wallet -= 2; }
+    p.set(POOLGATE.x - 1.3, 0, POOLW.z1 - 0.6); a.root.rotation.y = Math.PI;
+    a.emote && a.emote("💦", 1.6);
+  }
+  // beside you in the water (a little behind, on your left)
+  const tx = G.pos.x + Math.cos(G.yaw) * 1.3 - Math.sin(G.yaw) * 0.7, tz = G.pos.z - Math.sin(G.yaw) * 1.3 - Math.cos(G.yaw) * 0.7;
+  const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
+  const moving = d > 0.45;
+  if (moving) {
+    const st = Math.min(d, (d > 3 ? 3.2 : 2.2) * dt);
+    p.x += dx / d * st; p.z += dz / d * st;
+    const want = Math.atan2(dx, dz); a.root.rotation.y += Math.atan2(Math.sin(want - a.root.rotation.y), Math.cos(want - a.root.rotation.y)) * Math.min(1, dt * 6);
+  } else a.root.rotation.y += Math.atan2(Math.sin(G.yaw - a.root.rotation.y), Math.cos(G.yaw - a.root.rotation.y)) * Math.min(1, dt * 3);
+  clampPool(p);
+  swimY += ((moving ? -0.42 : -1.02) - swimY) * Math.min(1, dt * 6);   // (life.js swimLift: flat swimming / treading water)
+  p.y = swimY;
+  const pose = moving ? "swim" : "tread";
+  if (C.holding !== pose) { C.holding = pose; if (a.hold) a.hold(a.has && a.has(pose) ? pose : null); }
+  a.update(dt, 0);
+  return true;
+}
+G.cousinSwimming = () => !!(C && C.swim);

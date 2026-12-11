@@ -130,6 +130,7 @@ export function clearChores() {
 }
 
 // ---------------------------------------------------------------- the pool (weekends)
+export const POOLGATE = { x: 40, z: -35.6 };
 export const POOLW = { x0: 32.7, x1: 47.3, z0: -45.2, z1: -36.8, y: 0.32 };
 const GATE = { x: 40, z: -35.6 };
 export function poolSpot() {
@@ -139,7 +140,7 @@ export function poolSpot() {
 }
 function enterPool() {
   if (!E.isWeekend(S.day)) { toast("The pool is open on weekends! Come back Saturday. 🏊", { icon: "🏊", say: true, key: "poolclosed" }); return; }
-  if (!S.today.poolPaid) { if (!spend(2, "treats")) return; S.today.poolPaid = true; }
+  if (!S.today.poolPaid) { if (!(G.pay ? G.pay(2, "treats") : spend(2, "treats"))) return; S.today.poolPaid = true; }   // (G.pay: a visiting cousin pays from their own save, coop.js)
   G.swim = true; G.auto = null;
   G.pos.x = GATE.x; G.pos.z = POOLW.z1 - 0.6; G.yaw = Math.PI;
   sticker("swim"); sfx.yay();

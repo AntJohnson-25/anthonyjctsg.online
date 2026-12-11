@@ -37,7 +37,7 @@ import { openWorkbench } from "./hustles/yardsale.js";
 // round 3 (2026-12-10): the cousin, the evening (dinner, dance, play time, bunk beds), sick days, chores, the pool
 import { hooks } from "./state.js";
 import { ensureCousin, cousinDay, updateCousin, cousinSpot, cousinEarnHook, cousinShare, loanWeek, cousinArrives } from "./cousin.js";
-import { startEvening, updateEvening, danceParty, DINNER } from "./evening.js";
+import { startEvening, updateEvening, danceParty, DINNER, whereAmI } from "./evening.js";
 import { rollSick, sickMorning, updateSick, sickSpeed, isSick, choreSpots, offerChores, choreDone, clearChores, poolSpot, clampPool, swimLift } from "./life.js";
 import { toW as homeToW } from "./home.js";
 import { solidFrame, avoid, addVehicles } from "./solid.js";
@@ -46,6 +46,7 @@ import { INVITE, joinVisit, beginVisit, placeHost, visiting, hostSpot, leaveVisi
 addVehicles((box) => { if (G.driving && player) box(G.pos.x, G.pos.z, G.yaw, 2.6, 1.4, player.root); });
 hooks.earn = cousinEarnHook; hooks.share = cousinShare; hooks.week = loanWeek;
 G.danceParty = danceParty;
+G.uiTicks = new Set();
 
 // ---------------------------------------------------------------- renderer + scene
 const canvas = document.getElementById("game");
@@ -135,6 +136,19 @@ function homeCart() {
   const h = house("home"), Y = yard(h);
   return { x: Y.gx, z: (Y.gfz + Y.walk) / 2 + Y.s * 0.6, yaw: Y.s > 0 ? 0 : Math.PI };
 }
+// 2026-12-10 (user: "both cousins need their own golf cart"): a real cousin visiting gets their own cart, parked beside
+// the host's in the driveway (the side away from the house if it's clear, else the house side). Both screens draw both
+// carts (coop.js sends each kid's parked cart).
+function cousinCart() {
+  const c = homeCart(), Y = yard(house("home"));
+  for (const side of [-1, 1]) {
+    const s = { x: c.x + Y.dir * side * 2.3, z: c.z, yaw: c.yaw }, t = { x: s.x, z: s.z };
+    collide(t, 0.9);
+    if (Math.hypot(t.x - s.x, t.z - s.z) < 0.05) return s;
+  }
+  return { x: c.x + Y.dir * 2.3, z: c.z, yaw: c.yaw };
+}
+G.cousinCart = cousinCart; G.homeCart = homeCart;   // (boot check)
 // 2026-12-09 (user): every kid has a golf cart from day 1; the "kart" dream now makes it a turbo cart (faster)
 function cartOwned() { return true; }
 const turboCart = () => S.dreamsOwned.includes("kart");
@@ -157,7 +171,7 @@ function syncRides() {
   if (!player) return;
   if (!cartOwned()) G.driving = false;
   if (cartOwned() && !G.cart) {
-    G.cart = homeCart();
+    G.cart = visiting() ? cousinCart() : homeCart();
     // tell them once they're out in the town (the title screen may still be up)
     const hint = setInterval(() => { if (G.playing && !anyPanel()) { clearInterval(hint); if (!G.driving) toast("Your golf cart is parked in the driveway! Walk up and tap 🛺 to drive.", { icon: "🛺" }); } }, 4000);
   }
@@ -306,8 +320,15 @@ function interactables() {
   if (G.evening || G.cutscene) return L;   // a scene is running (evening.js / the cousin's arrival)
   // visiting a cousin's town (two-player): talk to them, and drive your cart. Their town's money stays theirs.
   if (visiting()) {
+    // the host's treehouse: climb up (and down) too (2026-12-10)
+    if (G.swim) return [poolSpot()];   // your cousin's pool too (2026-12-10)
+    if (G.tree) { if (G.tree.ph === "in" && !G.otherOnLadder()) add("thdown", TH.top.x, TH.top.z, "⬇️", "Climb down", () => startDown(G, player), 0.9); return L; }
+    if (S.dreamsOwned.includes("treehouse") && !G.driving && !G.otherOnLadder()) add("thclimb", TH.base.x, TH.base.z, "🌳", "Climb up to the treehouse", () => startClimb(G, player), 1.8);
     const hz = hostSpot(); if (hz) L.push(hz);
     if (!G.driving && G.cart) add("cart", G.cart.x, G.cart.z, "🛺", "Drive the golf cart", enterCart, 2.3);
+    // the ice cream truck and the pool, with your cousin (you pay from your own save: coop.js G.pay)
+    if (npcs.truck && !G.driving) add("icecream", npcs.truck.x, npcs.truck.z, "🍦", "Ice cream!", SC.iceCream, 3.8);
+    { const pz = poolSpot(); if (pz && !G.driving) L.push(pz); }
     return L;
   }
   if (G.swim) return [poolSpot()];
@@ -325,7 +346,7 @@ function interactables() {
     add("thjars", TH.x + 1.2, TH.cab.z1 - 0.55, "🐷", "Check my money", SC.openJars, 0.85);
     add("thbook", TH.shelf.x + 0.55, TH.shelf.z + 0.43, "📚", "Read a money book", SC.moneyBook, 0.8);
     add("thscope", TH.scope.x, TH.scope.z - 0.6, "🔭", "Look through the telescope", treeScope, 0.75);
-    add("thdown", TH.top.x, TH.top.z, "⬇️", "Climb down", () => startDown(G, player), 0.9);
+    if (!((G.cousinOnLadder && G.cousinOnLadder()) || G.otherOnLadder())) add("thdown", TH.top.x, TH.top.z, "⬇️", "Climb down", () => startDown(G, player), 0.9);   // (wait for your cousin to get off the ladder)
     return L;
   }
   // a job out in the town: its spots (scrub a side, get paid, give the dog back) and not the client's usual door
@@ -353,7 +374,7 @@ function interactables() {
   add("garden", SPOTS.garden.x, SPOTS.garden.z, "🌻", "Community Garden", () => SC.openGive("garden"), 3);
   for (const k in SPOTS) if (SPOTS[k].stand && (!G.stand || G.stand.spot === SPOTS[k].stand)) add(k, SPOTS[k].x, SPOTS[k].z, "🍋", G.stand ? "My stand" : "Lemonade stand", () => openStandSpot(k), 2.2);
   if (npcs.truck) add("icecream", npcs.truck.x, npcs.truck.z, "🍦", "Ice cream!", SC.iceCream, 3.8);
-  if (S.dreamsOwned.includes("treehouse") && !G.driving) add("thclimb", TH.base.x, TH.base.z, "🌳", "Climb up to the treehouse", () => { startClimb(G, player); sticker("treeclimb"); }, 1.8);
+  if (S.dreamsOwned.includes("treehouse") && !G.driving && !G.otherOnLadder() && !(G.cousinOnLadder && G.cousinOnLadder())) add("thclimb", TH.base.x, TH.base.z, "🌳", "Climb up to the treehouse", () => { startClimb(G, player); sticker("treeclimb"); }, 1.8);
   return L;
 }
 // what the things in the house open (home.js homeSpots)
@@ -520,8 +541,10 @@ async function startGame() {
 async function startVisit(w) {
   beginVisit(w);
   try { await loadBody(S.hero); } catch (e) { console.warn("character:", e.message); }
+  G.cart = null; G.driving = false;   // your own cart, parked beside your cousin's (cousinCart)
   makePlayer();
   if (!G.townLoading) { G.townLoading = true; loadTown(upgradeActors, ["elder_f_t", ...Object.values(KEEPER_BODY)]); loadStreets(["golfcart"], (id) => { meshyRide(id); syncRides(); }); }
+  if (!G.cart) syncRides();
   G.pos.x = S.pos.x; G.pos.z = S.pos.z; G.yaw = S.pos.yaw || 0; G.camYaw = G.yaw + Math.PI;
   G.playing = true; G.playSecs = 0;
   Music.scene("play");
@@ -539,6 +562,7 @@ let nearest = null, last = performance.now(), saveT = 0, hudT = 0;
 const clock = { warned: false };
 function frame(now) {
   requestAnimationFrame(frame);
+  for (const f of G.uiTicks) f(now);   // UI games that animate (evegames.js) ride the game's own frame
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   // the character line-up (select.js) has the screen to itself while it's open
   // (it stands on the home lawn in the real town: keep the town ticking and the sun's shadows round the lawn)
@@ -557,7 +581,12 @@ function frame(now) {
       // clock
       if (!G.ending && !visiting()) {   // (visiting: the clock is your cousin's, coop.js)
         S.time += dt * (E.DAY_END - E.DAY_START) / E.DAY_SECONDS;
-        if (S.time >= 18.5 && !warnedLate) { warnedLate = true; toast("It's getting late! Head home soon. 🏠", { icon: "🌙", say: true, key: "late" }); }
+        if (S.time >= 18.5 && !warnedLate) {
+          warnedLate = true;
+          // already home (inside, the yard, the treehouse): "stay close", not "head home" (user, 2026-12-10)
+          if (whereAmI() === "out") toast("It's getting late! Head home soon. 🏠", { icon: "🌙", say: true, key: "late" });
+          else toast("Dinner's at 7! Stay close to the house. 🍝", { icon: "🌙", say: true, key: "late_home" });
+        }
         // 7 pm: Mom calls you home for dinner (evening.js); the clock stops at 8 while the evening plays out
         if (S.time >= DINNER && !G.evening) startEvening();
         if (S.time >= E.DAY_END) { S.time = E.DAY_END; if (!G.evening) G.endDay(); }

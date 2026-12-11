@@ -86,6 +86,8 @@ Net.join = (code, name, slot) => go(async (L) => {
 });
 Net.leave = () => { if (N.room) exit(); };
 Net.inRoom = () => !!N.room;
+/** How this screen reaches the room: "direct" (WebRTC), "relay" (the slow lane through the meeting points), "host". */
+Net.lane = () => (N.client ? N.client.lane : null);
 Net.myId = () => (N.session ? N.session.playerId : null);
 Net.isHost = () => !!N.host;
 /** The other players connected right now: [{ id, name }]. */

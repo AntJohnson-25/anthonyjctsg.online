@@ -12,6 +12,7 @@ import { DANCES } from "./hustles/influencer.js";
 import { panel, h, btn, toast, confetti } from "./ui.js";
 import { sfx, speak } from "./audio.js";
 import { cousinName } from "./cousin.js";
+import { rhythmGame, memoryHost, memoryView } from "./evegames.js";
 
 export const DINNER = 19;   // 7 pm
 const GF = 0.47, UF = 2.62;
@@ -27,11 +28,22 @@ const cousin = () => (G.cousinActor ? G.cousinActor() : null);
 const ev = () => G.evening;
 
 // ---------------------------------------------------------------- 7 pm: dinner time, head home
+// "in" = inside the house, "yard" = at home outside (the front yard, the driveway, the treehouse out back), "out" = in town
+export function whereAmI() {
+  if (G.home) return "in";
+  if (G.tree) return "yard";
+  const d = H.homeDoorPos();
+  return Math.hypot(d.x - G.pos.x, d.z - G.pos.z) < 16 ? "yard" : "out";
+}
 export function startEvening() {
   if (G.evening) return;
+  // what Grandma Lou says depends on where you are (user, 2026-12-10: she said "head home" while you were inside)
+  const where = whereAmI();
   G.evening = { step: "walk", t: 0, extras: [] };
   G.closeAllForEvening && G.closeAllForEvening();
-  toast("Dinner time! Mom's calling you home. 🍝", { icon: "🏠", say: true, key: "dinner", ms: 4000 });
+  if (where === "in") toast("Dinner time! Come to the table. 🍝", { icon: "🍝", say: true, key: "dinner_home", ms: 4000 });
+  else if (where === "yard") toast("Dinner time! Come on inside. 🍝", { icon: "🏠", say: true, key: "dinner_yard", ms: 4000 });
+  else toast("Dinner time! Mom's calling you home. 🍝", { icon: "🏠", say: true, key: "dinner", ms: 4000 });
   if (G.home) return dinner();
   const d = H.homeDoorPos();
   G.auto = G.roadPath ? G.roadPath(G.pos, d) : [d];
@@ -87,12 +99,34 @@ function dinner() {
   ];
   const p = panel({ title: "Family dinner", icon: "🍝", noClose: true, sayKey: "dinnertable", sayText: "Supper's on the table, sugar!" });
   p.body.append(...lines.map((l) => h("p", { class: "say" }, l)),
-    btn("Yum! All done", () => { p.close(true); familyDance(); }, { icon: "😋", cls: "go" }));
+    btn("Yum! All done", () => { p.close(true); afterDinner(); }, { icon: "😋", cls: "go" }));
   const emo = setInterval(() => { if (ev() !== E || E.step !== "dinner") return clearInterval(emo); const all = [P.mom, P.dad, c].filter(Boolean); const a = all[Math.floor(Math.random() * all.length)]; a && a.emote && a.emote(["😋", "😄", "🍝"][Math.floor(Math.random() * 3)], 1.4); }, 2200);
+}
+
+// ---------------------------------------------------------------- after dinner: you choose (2026-12-10, user: "we should
+// have the option to not play with our cousin after dinner")
+const hasCousin = () => !!(S.cousin && S.cousin.arrived && cousin());
+function afterDinner(done = {}) {
+  const E = ev(); if (!E) return;
+  E.step = "choose";
+  const cz = hasCousin() ? cousinName() : null;
+  const p = panel({ title: "What now?", icon: "🌙", noClose: true });
+  p.body.append(h("p", { class: "center" }, "A little family time before bed. What do you want to do?"));
+  const row = h("div", { class: "row wrap" });
+  if (!done.dance) row.append(btn("Family dance party", () => { p.close(true); familyDance(); }, { icon: "💃", cls: "go" }));
+  if (cz && !done.play) row.append(btn("Play a game with " + cz, () => { p.close(true); playTime(); }, { icon: "🎲", cls: "go" }));
+  row.append(btn("Go to bed", () => {
+    p.close(true);
+    if (cz && !done.play) toast(`${cz}: "Okay! Maybe tomorrow! 😊"`, { icon: "🛏️" });
+    bedtime();
+  }, { icon: "🛏️" }));
+  p.body.append(row);
 }
 
 // ---------------------------------------------------------------- dance party
 // kind: "family" (the living room after dinner) | "cousin" | "friends" (out in town, round you)
+// 2026-12-10 (user: "needs to be interactive"): a rhythm game (evegames.js). Each arrow you hit = your kid does that
+// lane's move; a streak gets everyone cheering; your crew changes moves with the music.
 const pickDance = () => DANCES[Math.floor(Math.random() * DANCES.length)];
 export function danceParty(kind = "cousin", then) {
   const inHouse = kind === "family";
@@ -119,44 +153,80 @@ export function danceParty(kind = "cousin", then) {
   const my = inHouse ? GF : (G.player ? G.player.root.position.y : 0), yawC = Math.atan2(ctr.x - mx, ctr.z - mz);
   G.pose = pickDance(); G.poseKeep = true;
   G.scenePlace = (p) => { G.pos.x = mx; G.pos.z = mz; G.yaw = yawC; p.root.position.set(mx, my, mz); p.root.rotation.y = yawC; if (p.body) p.body.rotation.x = 0; };
-  sticker("dance"); sfx.yay(); confetti(30);
+  sticker("dance"); sfx.yay();
   const who = kind === "family" ? "Family dance party!" : kind === "friends" ? "Dance with your friends!" : "Dance with " + cousinName() + "!";
-  const p = panel({ title: who, icon: "💃", noClose: true, sayKey: "danceparty", sayText: "Now let's see them moves, baby!" });
-  p.body.append(h("p", { class: "center" }, "Everybody dance! 🎶"),
-    h("div", { class: "row wrap" },
-      btn("New moves", () => { crew.forEach((a) => holdOn(a, pickDance())); G.pose = pickDance(); sfx.tap(); }, { icon: "🔀" }),
-      btn(inHouse ? (S.cousin && S.cousin.arrived ? "Play time with " + cousinName() : "Time for bed") : "That was fun!", () => {
-        p.close(true);
-        if (inHouse) { (S.cousin && S.cousin.arrived ? playTime : bedtime)(); return; }
-        // out in town: everyone back to what they were doing
-        for (const s of saved) { G.scenePlaced.delete(s.a); s.a.scripted = s.scripted; s.a.root.position.copy(s.p); s.a.root.rotation.y = s.r; holdOn(s.a, null); }
-        G.pose = null; G.poseKeep = false; G.scenePlace = null;
-        then && then();
-      }, { icon: inHouse ? "🎲" : "👍", cls: "go" })));
+  speak("Now let's see them moves, baby!", "danceparty");
+  const restore = () => {
+    for (const s of saved) { G.scenePlaced.delete(s.a); s.a.scripted = s.scripted; s.a.root.position.copy(s.p); s.a.root.rotation.y = s.r; holdOn(s.a, null); }
+    G.pose = null; G.poseKeep = false; G.scenePlace = null;
+  };
+  let hits = 0;
+  const game = rhythmGame({
+    title: who, icon: "💃",
+    onHit: (lane) => {
+      G.pose = DANCES[lane % DANCES.length];
+      // the crew switch it up every few hits, and someone reacts
+      if (++hits % 3 === 0 && crew.length) { const a = crew[Math.floor(Math.random() * crew.length)]; holdOn(a, pickDance()); }
+    },
+    onStreak: (k) => { for (const a of crew) a.emote && a.emote(k >= 10 ? "🔥" : "👏", 1.4); if (k >= 10) G.pose = "dance_hiphop"; },
+    onMiss: () => { const a = crew[Math.floor(Math.random() * crew.length)]; a && a.emote && Math.random() < 0.4 && a.emote("😄", 1.1); },
+    done: (p, st) => {
+      for (const a of crew) a.emote && a.emote(st.stars === 3 ? "🤩" : "👏", 2);
+      const row = h("div", { class: "row wrap" });
+      row.append(btn("Dance again", () => { p.close(true); if (inHouse) danceParty("family"); else { restore(); danceParty(kind, then); } }, { icon: "🔁" }));
+      if (inHouse) {
+        if (hasCousin()) row.append(btn("Play a game with " + cousinName(), () => { p.close(true); playTime(); }, { icon: "🎲", cls: "go" }));
+        row.append(btn("Go to bed", () => { p.close(true); if (hasCousin()) toast(`${cousinName()}: "Okay! Maybe tomorrow! 😊"`, { icon: "🛏️" }); bedtime(); }, { icon: "🛏️", cls: hasCousin() ? "" : "go" }));
+      } else row.append(btn("That was fun!", () => { p.close(true); restore(); then && then(); }, { icon: "👍", cls: "go" }));
+      p.body.append(row);
+    }
+  });
+  if (ev()) ev().game = game;
+  return game;
 }
 function familyDance() { ev().step = "dance"; danceParty("family"); }
 
 // ---------------------------------------------------------------- play time upstairs (with your cousin)
+// 2026-12-10 (user: "needs to be interactive"): Money Match, a memory game on the rug (evegames.js). You take turns;
+// your cousin plays her own (or your real cousin plays on their screen: coop.js sends the board).
 function playTime() {
   const E = ev(); E.step = "play";
+  if (E.game && E.game.stop) E.game.stop();
   if (G.home) { G.home.zone = "u"; G.home.y = UF; }
   const c = cousin();
   // the parents go back to their evening spots
   const P = H.familyParents(); for (const k in P) { holdOn(P[k], null); G.scenePlaced.delete(P[k]); } H.parentsHome();
-  // a board game on the rug, the two of you kneeling either side
+  // the cards laid out on the rug, the two of you kneeling either side
   const grp = H.houseGroup(), g = new THREE.Group(), w = H.toW(0.6, 0.5);
   const board = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.02, 0.55), new THREE.MeshStandardMaterial({ map: boardTex(), roughness: 0.7 }));
   board.position.set(w.x, UF + 0.02, w.z); board.rotation.y = H.houseYaw(0); g.add(board);
-  const cols = [0xe63946, 0x3a86ff, 0xffbe0b, 0x2ec4b6];
-  cols.forEach((col, i) => { const pc = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.08, 12), new THREE.MeshStandardMaterial({ color: col })); pc.position.set(w.x + (i % 2 ? 0.12 : -0.12), UF + 0.07, w.z + (i > 1 ? 0.12 : -0.12)); g.add(pc); });
-  const die = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.05), new THREE.MeshStandardMaterial({ color: 0xffffff })); die.position.set(w.x + 0.2, UF + 0.05, w.z + 0.25); g.add(die);
   if (grp) { grp.add(g); E.extras.push(g); }
   kidAt(0.6 - 0.75, 0.5, Math.PI / 2, UF, "kneel");
   if (c) { G.scenePlaced.add(c); H.placeActor(c, 0.6 + 0.75, 0.5, -Math.PI / 2, UF); holdOn(c, "kneel"); }
-  const p = panel({ title: "Play time with " + cousinName(), icon: "🎲", noClose: true, sayKey: "playtime", sayText: "Y'all play a little game, then it's off to bed!" });
-  p.body.append(h("p", { class: "center" }, "Roll the dice! 🎲"),
-    btn("Roll!", () => { const n = 1 + Math.floor(Math.random() * 6); toast("You rolled a " + n + "! " + (n >= 5 ? "🎉" : ""), { icon: "🎲" }); if (c && c.emote) c.emote(n >= 5 ? "😮" : "😄", 1.4); die.rotation.set(Math.random() * 6, Math.random() * 6, 0); sfx.tap(); }, { icon: "🎲" }),
-    btn("Time for bed", () => { p.close(true); g.visible = false; bedtime(); }, { icon: "🛏️", cls: "go" }));
+  speak("Y'all play a little game, then it's off to bed!", "playtime");
+  const cz = cousinName();
+  const p = panel({ title: "Money Match with " + cz, icon: "🎲", noClose: true });
+  p.body.append(h("p", { class: "center fine" }, "Take turns flipping two cards. Find a pair and you go again!"));
+  const box = h("div"); p.body.append(box);
+  const render = memoryView(box, 0, (i) => M.flip(i, 0));
+  const real = () => !!(G.netGuestName && G.netGuestName());
+  const M = memoryHost({
+    names: [S.name || "You", real() ? G.netGuestName() : cz], real,
+    render, push: (st) => G.coopSendBoard && G.coopSendBoard(st),
+    onPair: (who) => { if (who === 1) { c && c.emote && c.emote("😄", 1.5); } else { c && c.emote && c.emote("😮", 1.5); sfx.coin && sfx.coin(); } },
+    onMiss: (who) => { if (who === 0 && c && c.emote && Math.random() < 0.5) c.emote("🤭", 1.2); },
+    onDone: (st) => {
+      const won = st.score[0] > st.score[1], tie = st.score[0] === st.score[1];
+      if (won || tie) confetti(30);
+      c && c.emote && c.emote(won ? "👏" : tie ? "🤝" : "🎉", 2);
+      p.body.append(h("div", { class: "row wrap" },
+        btn("Play again", () => { p.close(true); g.parent && g.parent.remove(g); playTime(); }, { icon: "🔁" }),
+        btn("Time for bed", () => { p.close(true); g.visible = false; bedtime(); }, { icon: "🛏️", cls: "go" })));
+    }
+  });
+  p.body.append(h("div", { class: "row wrap" }, btn("Stop and go to bed", () => { M.stopped = true; p.close(true); g.visible = false; bedtime(); }, { icon: "🛏️" })));
+  E.game = { stop: () => { M.stopped = true; p.close(true); }, memory: M };
+  M.start();
 }
 function boardTex() {
   const c = document.createElement("canvas"); c.width = c.height = 128; const x = c.getContext("2d");
@@ -169,6 +239,7 @@ function boardTex() {
 // ---------------------------------------------------------------- bedtime: bunk beds (you below, your cousin up top)
 function bedtime() {
   const E = ev(); E.step = "bed";
+  if (E.game && E.game.stop) { E.game.stop(); E.game = null; }
   const P = H.familyParents(); for (const k in P) { holdOn(P[k], null); G.scenePlaced.delete(P[k]); } H.parentsHome();
   if (G.home) { G.home.zone = "u"; G.home.y = UF; G.home.path = null; }
   G.pose = null; G.poseKeep = false;
@@ -197,4 +268,6 @@ export function cleanup(E = ev()) {
   G.evening = null;
 }
 // (the boot check walks the evening without clicking)
-export const _steps = { dinner, familyDance, playTime, bedtime, endEvening };
+// your real cousin tapped a card on their screen (coop.js)
+G.eveFlip = (i) => { const E = ev(); if (E && E.game && E.game.memory) E.game.memory.flip(i, 1); };
+export const _steps = { dinner, afterDinner, familyDance, playTime, bedtime, endEvening };

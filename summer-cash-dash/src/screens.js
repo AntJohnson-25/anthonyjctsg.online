@@ -419,16 +419,32 @@ export function openGive(where) {
 }
 
 // ---------------------------------------------------------------- ice cream
+// 2026-12-10 (user): "ice cream we should be able to treat them and vice versa". With your cousin by you (the AI one,
+// or your real cousin on their own screen): treat them too, or ask them to treat you.
 export function iceCream() {
+  const cz = G.cousinIce ? G.cousinIce() : null;   // { name, real } (cousin.js / coop.js)
   const p = panel({ title: "Ice cream truck!", icon: "🍦", sayKey: "icecream", sayText: "Ice cream! Two dollars." });
-  p.body.append(h("p", null, "A treat costs ", coin(2), ". It gives you a sugar rush: you'll run super fast for a bit!"),
-    h("div", { class: "row" }, btn("Yes please!", () => {
-      if (!spend(2, "treats")) return;
-      p.close(true); sfx.yay(); G.boost = 40; sticker("icecream");
-      G.player.emote("🍦", 2.5); G.player.cheer(1.2);
-      toast("Yum! Sugar rush! 🍦💨", { icon: "🍦", say: true, key: "yum" });
-    }, { icon: "🍦", cls: "go" }), btn("No thanks", () => p.close(), { icon: "👋" })));
+  p.body.append(h("p", null, "A treat costs ", coin(2), ". It gives you a sugar rush: you'll run super fast for a bit!"));
+  const row = h("div", { class: "row wrap" });
+  row.append(btn("Yes please!", () => { if (!G.pay(2, "treats")) return; p.close(true); G.iceRush(null); }, { icon: "🍦", cls: "go" }));
+  if (cz) {
+    row.append(btn(`Treat ${cz.name} too ($4)`, () => {
+      if (!G.pay(4, "treats")) return;
+      p.close(true); G.iceRush(null); G.treatCousin();
+      toast(`You treated ${cz.name}! Sharing is sweet. 💖`, { icon: "🍦" });
+    }, { icon: "💖" }));
+    row.append(btn(`Ask ${cz.name} to treat you`, () => { p.close(true); G.askCousinTreat(); }, { icon: "🙏" }));
+  }
+  row.append(btn("No thanks", () => p.close(), { icon: "👋" }));
+  p.body.append(row);
 }
+// a cone in your hand: the sugar rush. from = who bought it (null: you did)
+G.iceRush = (from) => {
+  sfx.yay(); G.boost = 40; sticker("icecream");
+  G.player && G.player.emote("🍦", 2.5); G.player && G.player.cheer && G.player.cheer(1.2);
+  if (from) toast(`${from} treated you to ice cream! Sugar rush! 🍦💨`, { icon: "🍦", ms: 4000 });
+  else toast("Yum! Sugar rush! 🍦💨", { icon: "🍦", say: true, key: "yum" });
+};
 
 // ---------------------------------------------------------------- grown-ups
 export function holdHandlers(fn) {

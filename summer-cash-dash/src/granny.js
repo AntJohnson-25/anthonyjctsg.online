@@ -39,6 +39,10 @@ export const LINES = {
   day_rainy: ["It's rainin', sugar! That's hot cocoa weather!"],
   late: ["It's gettin' late, baby! Head on home now."],
   dinner: ["Supper time! Come on home, sugar."],
+  // 2026-12-10 (user: "i was already in the house and she told me to head home, make sure she is precise"): where you are
+  dinner_home: ["Supper's ready, sugar! Come on to the table."],
+  dinner_yard: ["Supper's ready, sugar! Come on inside now."],
+  late_home: ["It's almost supper time, sugar. Stay close to the house now."],
   letsgo: ["Come on, sugar, let's go!", "Follow Granny's arrow, baby!", "Alright now, this way, honey!"],
   nosales: ["No more yard sales today, sugar. Try again tomorrow."],
   nothing: ["There's nothin' like that right now, honey."],

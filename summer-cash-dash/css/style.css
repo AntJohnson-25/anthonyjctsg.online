@@ -312,3 +312,22 @@ label { font-weight: bold; }
 .charttitle { font-weight: bold; font-size: 14px; color: var(--ink); }
 .investchart { width: 100%; height: auto; aspect-ratio: 560 / 170; display: block; touch-action: none; }
 .chartread { font-size: 13px; color: #5c677d; min-height: 18px; }
+/* ---------------------------------------------------------------- the evening games (evegames.js, 2026-12-10) */
+.overlay.live.dance { align-items: flex-end; justify-content: center; padding: 0 8px max(10px, env(safe-area-inset-bottom)); }
+.overlay.live.dance .panel { width: min(540px, 98vw); max-height: 78vh; max-height: 78dvh; background: rgba(255,253,245,0.94); }
+.overlay.live.dance .pbody { padding-top: 4px; padding-bottom: 8px; }
+.overlay.live.dance .pbody > p.fine { margin: 2px 0 4px; }
+.dancebox { display: flex; justify-content: center; }
+.dancecv { width: auto; max-width: 100%; height: auto; max-height: 30vh; max-height: 30dvh; border-radius: 16px; display: block; margin: 0 auto; touch-action: none; }
+.dancepads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+.dpad { height: 64px; border: none; border-radius: 16px; font-size: 32px; box-shadow: 0 5px 0 rgba(0,0,0,0.25); touch-action: manipulation; }
+.dpad:active { transform: translateY(4px); box-shadow: 0 1px 0 rgba(0,0,0,0.25); }
+.mmscore { gap: 10px; justify-content: center; }
+.mmscore .pill { padding: 4px 14px; border-radius: 14px; font-weight: bold; color: #fff; }
+.mmscore .pill.p0 { background: var(--blue); } .mmscore .pill.p1 { background: var(--pink); }
+.mmgrid { display: grid; gap: 8px; width: min(330px, 78vw, 52vh); margin: 6px auto; }
+.mmcard { aspect-ratio: 1; border: none; border-radius: 14px; font-size: clamp(26px, 6vw, 40px); background: linear-gradient(135deg, #ffbe0b, #fb8500); box-shadow: 0 4px 0 #e09f3e; touch-action: manipulation; transition: transform .15s; }
+.mmcard.up { background: #fff; box-shadow: 0 4px 0 #ccc; transform: rotateY(0); }
+.mmcard.p0 { outline: 4px solid var(--blue); } .mmcard.p1 { outline: 4px solid var(--pink); }
+.mmcard:disabled { cursor: default; }
+@media (max-height: 520px) { .dpad { height: 50px; font-size: 26px; } .overlay.live.dance .pbody > p.fine { display: none; } }
