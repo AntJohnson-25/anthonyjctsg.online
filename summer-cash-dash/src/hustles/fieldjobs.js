@@ -108,7 +108,7 @@ export function cancelFieldJob() {
   G.job = null;
   if (j.top) j.top.visible = true;   // the garage roof comes back
   // helpers put down their watering can / let go of their mower
-  for (const me of j.helpers || []) { dropCan(me); if (me.pushing && me.actor && me.actor.carry) me.actor.carry(null); me.pushing = ""; me.go = false; }
+  for (const me of j.helpers || []) { dropCan(me); if (me.pushing && me.actor && me.actor.carry) me.actor.carry(null); me.pushing = ""; me.go = false; me.dog = null; }
   for (const o of j.parts) if (o.parent) o.parent.remove(o);
   for (const c of j.collider ? [j.collider, ...j.cols] : j.cols) { const i = world.colliders.indexOf(c); if (i >= 0) world.colliders.splice(i, 1); }
   if (j.hose && j.hose.geometry) j.hose.geometry.dispose();
@@ -222,11 +222,12 @@ function wipe(j, side, who) {
 //   mow: pushes their own mower down a row you aren't on (it really cuts the grass)
 //   water the roses: a watering can, at a bush away from you (it really waters it)
 //   tidy the garage: picks things up off the floor and puts them on the shelf
-//   dog walk: walks beside you
+//   dog walk: the client hands them a second dog on its own leash; it trots out in front of them, beside you, all
+//   the way round the block (2026-12-12, user: "make the dog walk helper actually walk a dog too")
 // actor = the helper's body (their mower and their can go with it).
 export function partnerPlan(j, me, name, actor) {
   if (!j || j.state === "loading" || j.state === "paying") return null;
-  if (me.job !== j) { dropCan(me); me.job = j; me.mower = null; me.row = null; me.rose = null; me.side = null; me.it = null; me.carry = null; }
+  if (me.job !== j) { dropCan(me); me.job = j; me.dog = null; me.mower = null; me.row = null; me.rose = null; me.side = null; me.it = null; me.carry = null; }
   me.actor = actor || me.actor; me.name = name;
   const far = (p) => Math.hypot(p.x - G.pos.x, p.z - G.pos.z);
   const dt = frameDt;   // (the last frame's time step: updateFieldJobs)
@@ -265,7 +266,56 @@ export function partnerPlan(j, me, name, actor) {
   }
   dropCan(me);
   if (j.type === "garage" && j.items && j.state === "tidy") return garagePlan(j, me, dt);
+  if (j.type === "dogwalk" && j.dog && (j.state === "walk" || j.state === "back")) { helperDog(j, me); return { beside: true }; }
   return { beside: true };
+}
+// the helper's own dog on the dog walk: another dog from the same house (a shade darker, a bit smaller), its own leash
+function helperDog(j, me) {
+  if (me.dog || !me.actor) return;
+  helper(j, me);
+  const a = me.actor, g = new THREE.Group(), m = makeVehicle("dog");
+  m.traverse((o) => { if (o.isMesh && o.material) { o.material = o.material.clone(); if (o.material.color) o.material.color.multiplyScalar(0.62); } });
+  g.add(m); g.scale.setScalar(0.85);
+  const x = a.root.position.x + 0.6, z = a.root.position.z + 0.6;
+  g.position.set(x, 0, z); scene.add(g); j.parts.push(g);
+  const lg = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
+  const leash = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0x3a86ff }));
+  leash.frustumCulled = false; scene.add(leash); j.parts.push(leash);
+  const names = DOG_NAMES.filter((n) => n !== j.dogName), name = names[(hash(j.client.houseId) + j.dogs.length) % names.length];
+  me.dog = { root: g, x, z, yaw: a.root.rotation.y, ph: 0, leash, name, actor: a, px: a.root.position.x, pz: a.root.position.z, head: a.root.rotation.y, scale: 0.85 };
+  j.dogs.push(me.dog);
+  toast(`${me.name} walks ${j.client.name}'s other dog, ${name}, with you! 🐕`, { icon: "🐾" });
+}
+// each helper's dog leads out in front of them, the way yours leads out in front of you (updateDog)
+function updateHelperDogs(j, dt) {
+  for (const D of j.dogs) {
+    const a = D.actor, ap = a.root.position;
+    // which way the helper is heading (moving), else the way they face
+    const mx = ap.x - D.px, mz = ap.z - D.pz, mv = Math.hypot(mx, mz);
+    if (mv > 0.02) D.head = Math.atan2(mx, mz);
+    else if (dt > 0) D.head = a.root.rotation.y;
+    D.px = ap.x; D.pz = ap.z;
+    const tx = ap.x + Math.sin(D.head) * 1.7, tz = ap.z + Math.cos(D.head) * 1.7;
+    const dx = tx - D.x, dz = tz - D.z, d = Math.hypot(dx, dz);
+    let sp = 0;
+    if (d > 14) { D.x = tx; D.z = tz; }
+    else if (d > 0.15) { sp = Math.min(11, d * 5); D.x += dx / d * sp * dt; D.z += dz / d * sp * dt; }
+    let want = sp > 1.2 ? Math.atan2(dx, dz) : D.head, dy = want - D.yaw;
+    while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+    D.yaw += dy * Math.min(1, dt * 8);
+    const q = { x: D.x, z: D.z }; collide(q, 0.3); D.x = q.x; D.z = q.z;
+    const k = Math.min(1, sp / 3);
+    D.ph += dt * (4 + sp * 2.2);
+    const y = Math.abs(Math.sin(D.ph)) * 0.05 * k;
+    D.root.position.set(D.x, y, D.z);
+    D.root.rotation.set(Math.sin(D.ph * 2) * 0.05 * k, D.yaw + (k < 0.1 ? Math.sin(D.ph * 0.6) * 0.25 : 0), Math.sin(D.ph) * 0.07 * k);
+    const hand = a.bone && a.bone("RightHand");
+    if (hand) { a.root.updateMatrixWorld(true); hand.getWorldPosition(_h); } else _h.set(ap.x, 1.0, ap.z);
+    const arr = D.leash.geometry.attributes.position.array;
+    arr[0] = _h.x; arr[1] = _h.y; arr[2] = _h.z;
+    arr[3] = D.x + Math.sin(D.yaw) * 0.27; arr[4] = 0.47 + y; arr[5] = D.z + Math.cos(D.yaw) * 0.27;
+    D.leash.geometry.attributes.position.needsUpdate = true;
+  }
 }
 function helper(j, me) { j.helpers = j.helpers || []; if (!j.helpers.includes(me)) j.helpers.push(me); }
 // a green watering can in the helper's right hand side (on their body, so it goes where they go)
@@ -360,6 +410,7 @@ async function dogWalk(j) {
   const dog = new THREE.Group(); dog.add(makeVehicle("dog"));
   dog.position.set(h.fx + 0.8, 0, h.fz + s * 1.2); scene.add(dog); j.parts.push(dog);
   j.dog = { root: dog, x: dog.position.x, z: dog.position.z, yaw: 0, ph: 0, sniff: 0 };
+  j.dogs = [];   // the helpers' dogs (helperDog)
   // the leash: hand to collar
   const lg = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
   j.leash = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xe63946 }));
@@ -777,6 +828,7 @@ export function updateFieldJobs(dt) {
   if (j.items) updateCarry(j);
   if (j.dog) {
     updateDog(j, dt);
+    if (j.dogs && j.dogs.length) updateHelperDogs(j, dt);
     if (j.state === "walk") {
       const wp = j.wps[j.wi];
       if (Math.hypot(G.pos.x - wp.x, G.pos.z - wp.z) < (j.wi === j.wps.length - 1 ? 2.6 : 3.2)) {
