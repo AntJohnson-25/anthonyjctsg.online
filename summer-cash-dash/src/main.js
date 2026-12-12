@@ -28,6 +28,7 @@ import { makeVehicle, vehicleReady, initVehicleEnv } from "./vehicles.js";
 import { initStreets, loadStreets, updateStreets } from "./streets.js";
 import { initHomeTrail, updateHomeTrail } from "./hometrail.js";
 import { initFieldJobs, updateFieldJobs, jobSpots, cancelFieldJob } from "./hustles/fieldjobs.js";
+import { initDreamPlay, updateDreamPlay, dreamSpots, syncDreamPlay, stopFun, openMyDreams } from "./dreamplay.js";
 import { TH, startClimb, startDown, stepTree, clampInside } from "./treehouse.js";
 import { placeFriends, updateFriends, friendSpots, friendSpot } from "./friends.js";
 import { sticker, isTeen } from "./state.js";
@@ -207,6 +208,8 @@ beacon.visible = false; scene.add(beacon);
 initHomeTrail(scene, (a, b) => roadPath(a, b));
 // the car wash + dog walk out in the town (their own arrows, spots and the handshake)
 initFieldJobs(scene);
+// playing with your dreams: the Bike Trail, the Turbo Lap, puppy playtime, painting (2026-12-12)
+initDreamPlay(scene);
 
 // Where an id is: house ids, SPOTS keys, "sale" / "job" (nearest), "stand".
 G.resolve = (id) => {
@@ -307,6 +310,7 @@ G.refreshWorld = () => {
   showDream("treehouse", S.dreamsOwned.includes("treehouse")); showDream("art", S.dreamsOwned.includes("art"));
   M.treehouse.visible = S.dreamsOwned.includes("treehouse") && !G.tree;
   setPuppy(S.dreamsOwned.includes("puppy"));
+  syncDreamPlay();
   for (const k in SPOTS) if (SPOTS[k].stand) M[k].visible = !G.stand;
   syncRides();
   G.hud();
@@ -353,6 +357,7 @@ function interactables() {
   const busy = G.job ? G.job.client.houseId : null;
   for (const s of jobSpots()) L.push(s);
   for (const s of friendSpots()) L.push(s);
+  for (const s of dreamSpots()) L.push(s);   // play with your dreams (dreamplay.js)
   const cz = cousinSpot(); if (cz && !G.stand && !G.job) L.push(cz);
   const pz = poolSpot(); if (pz) L.push(pz);
   if (cartOwned() && !G.driving && G.cart) add("cart", G.cart.x, G.cart.z, "🛺", "Drive the golf cart", enterCart, 2.3);
@@ -467,7 +472,7 @@ G.endDay = () => {
 };
 G.finishDay = (after) => { after && after(); finishDayNow(); };
 G.closeAllForEvening = () => {
-  closeStand(); closeAll(); cancelFieldJob(); clearChores();
+  stopFun(); closeStand(); closeAll(); cancelFieldJob(); clearChores();
   if (G.tree) leaveTree();
   if (G.driving) exitCart();
   if (G.swim) { G.swim = false; G.pose = null; G.poseKeep = false; }
@@ -475,7 +480,7 @@ G.closeAllForEvening = () => {
 function finishDayNow() {
   if (G.ending) return;
   G.ending = true;
-  closeStand(); closeAll(); cancelFieldJob(); clearChores(); leaveTree(); G.swim = false;
+  stopFun(); closeStand(); closeAll(); cancelFieldJob(); clearChores(); leaveTree(); G.swim = false;
   G.auto = null; G.guide = null;
   G.pos.x = START.x; G.pos.z = START.z; G.yaw = 0;
   S.pos = { x: START.x, z: START.z, yaw: 0 };
@@ -617,6 +622,7 @@ function frame(now) {
     updateGuide(dt);
     updateHomeTrail(dt);
     updateFieldJobs(dt);
+    updateDreamPlay(dt);
     setSky(S.time, S.daily.weather);
     saveT += dt; if (saveT > 15) { saveT = 0; S.pos = herePos(); save(); }
     hudT += dt; if (hudT > 0.3) { hudT = 0; G.hud(); }

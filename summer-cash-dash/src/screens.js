@@ -110,7 +110,10 @@ export function buyDream() {
   G.refreshWorld();
   const p = panel({ title: "You got " + d.name + "!", icon: d.icon, noClose: true, sayKey: "gotdream", sayText: `Hooray! You saved up and got ${d.name}! ${d.perk}` });
   p.body.append(h("div", { class: "bigicon" }, d.icon), h("p", { class: "big center" }, "You saved up for it! 🎉"), h("p", { class: "center" }, d.perk),
-    btn("Pick my next dream", () => { p.close(true); pickDream(false); }, { icon: "🌟", cls: "go" }));
+    // 2026-12-12 (user): "we should have the option to enjoy it": play with it now (pick the next dream first)
+    h("div", { class: "row" },
+      btn("Try it now!", () => { p.close(true); pickDream(false, () => G.enjoyDream && G.enjoyDream(got)); }, { icon: "▶️", cls: "go" }),
+      btn("Pick my next dream", () => { p.close(true); pickDream(false); }, { icon: "🌟" })));
   tip("dream", "Saving a little every day adds up to something big!");
   return got;
 }
@@ -122,6 +125,7 @@ export function openHome() {
   const grid = h("div", { class: "grid" });
   const tile = (icon, name, sub, fn, cls) => grid.append(h("button", { class: "tap card " + (cls || ""), onclick: () => { sfx.tap(); fn(); } }, h("div", { class: "ci" }, icon), h("div", { class: "cn" }, name), sub ? h("small", null, sub) : null));
   tile("🐷", "My jars", "Save · Spend · Give", () => { p.close(true); openJars(); });
+  if (S.dreamsOwned.length) tile("🌟", "My dreams", "Play with what you saved for", () => { p.close(true); G.openMyDreams && G.openMyDreams(); });
   tile("📺", "TV news", "Weather + what's hot", () => { p.close(true); tvNews(); });
   tile("🔨", "Workbench", "Clean + fix things", () => { p.close(true); openWorkbench(); });
   tile("🏷️", "My yard sale", "Sell from your yard", () => { p.close(true); openShop("home"); });

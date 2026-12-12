@@ -39,11 +39,12 @@ function outOfBox(p, b, r) {
   return true;
 }
 // o: { statics: false } to skip the world's colliders (followers walking your trail), { people: false }, { skip: root }
+// { pets: false }: walk through your puppy (helpers working beside you; the puppy steps out of their way instead)
 export function avoid(p, r = 0.35, self = null, o = {}) {
   if (o.statics !== false) collide(p, r);
   for (const b of boxes) if (b.root !== self && b.root !== o.skip) outOfBox(p, b, r);
   if (o.people !== false) for (const q of people) {
-    if (q.root === self || q.root === o.skip) continue;
+    if (q.root === self || q.root === o.skip || (o.pets === false && q.root.userData.pet)) continue;
     const dx = p.x - q.x, dz = p.z - q.z, m = r + q.r, d2 = dx * dx + dz * dz;
     if (d2 < m * m) {
       const d = Math.sqrt(d2);

@@ -43,6 +43,8 @@ function ensure(p) {
   // 2026-12-10 round 3: the weekly production report ("each week is a month"): where this week started, past weeks
   p.weeks = p.weeks || [];
   p.weekStart = p.weekStart || weekSnap(p);
+  // 2026-12-12: playing with your dreams (dreamplay.js): best course times, paintings, the puppy's name
+  p.fun = p.fun || { best: {}, art: [], fetches: 0, tricks: 0 };
   return p;
 }
 export function use(i) { slot = i; S = ensure(profiles()[i]); return S; }

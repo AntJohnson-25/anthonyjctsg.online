@@ -115,7 +115,7 @@ function updatePartner(o, dt, goalFn = partnerGoal, back = 1.7) {
     if (d > settle) {
       const want = Math.min(4.2, d * 2.2 + 0.4), st = Math.min(d, want * dt);
       p.x += dx / d * st; p.z += dz / d * st; speed = want;
-      if (!G.driving) avoid(p, 0.33, a.root, { statics: false });   // round people, animals, carts, the truck (they walk your trail)
+      if (!G.driving) avoid(p, 0.33, a.root, { statics: false, pets: false });   // round people, animals, carts, the truck (they walk your trail)
       a.root.rotation.y = turnTo(a.root.rotation.y, Math.atan2(dx, dz), dt * 10);
     }
   }

@@ -202,9 +202,69 @@ function removeActor(a) { G.scene.remove(a.root); const i = all.indexOf(a); if (
 
 // ---------------------------------------------------------------- puppy (dream)
 export function setPuppy(on) {
-  if (on && !npcs.puppy) { npcs.puppy = makeDog(0xe9c46a, 0.75); npcs.puppy.root.position.set(G.pos.x - 1.5, 0, G.pos.z); G.scene.add(npcs.puppy.root); }
+  if (on && !npcs.puppy) { npcs.puppy = makeDog(0xe9c46a, 0.75); npcs.puppy.root.userData.pet = true; npcs.puppy.root.position.set(G.pos.x - 1.5, 0, G.pos.z); G.scene.add(npcs.puppy.root); }
   if (!on && npcs.puppy) { G.scene.remove(npcs.puppy.root); npcs.puppy = null; }
 }
+// Your puppy: follows a step behind (on your left), sits down when you stop, and rides in the golf cart with you.
+// 2026-12-12 (user): "the puppy should be able to sit idle in the golf cart with us, and they hop out of the cart with
+// us as well." Get in: it jumps up onto the passenger seat (the kid drives on the cart's left, the puppy rides on the
+// right) and sits there while you drive. Get out: it hops down on its side and trots round to you.
+// Playing with it (fetch, tricks: dreamplay.js) takes over through npcs.puppy.ctl(dt) -> true while it's busy.
+const SEAT = { x: -0.68, y: 0.64, z: 0.05 };   // from the driver (the kid's spot) across to the passenger cushion
+function fromKid(lx, lz, y = 0, o = { x: G.pos.x, z: G.pos.z, yaw: G.yaw }) {
+  const c = Math.cos(o.yaw), s = Math.sin(o.yaw);
+  return { x: o.x + c * lx + s * lz, y, z: o.z - s * lx + c * lz };
+}
+function hopTo(P, to, mode, dur = 0.5) {
+  const p = P.root.position;
+  P.hop = { fx: p.x, fy: p.y, fz: p.z, to, mode, t: 0, dur };
+}
+function updatePuppy(dt, px, pz) {
+  const P = npcs.puppy, p = P.root.position, R = P.root;
+  const inCart = !!G.driving && !G.home && !G.tree && !G.swim;
+  P.mode = P.mode || "walk";
+  // a game with the puppy (dreamplay.js) has it
+  if (P.ctl && !inCart && P.mode !== "cart" && !P.hop && P.ctl(dt)) return;
+  if (inCart && P.mode !== "cart" && !P.hop) {
+    // far away (just bought, across town): it's already in the seat
+    if (Math.hypot(p.x - px, p.z - pz) > 8) { P.mode = "cart"; }
+    else hopTo(P, () => fromKid(SEAT.x, SEAT.z, SEAT.y), "cart", 0.55);
+  }
+  if (!inCart && P.mode === "cart" && !P.hop) {
+    // the passenger side, down on the ground (measured from the parked cart: the kid has already stepped out the
+    // other side)
+    const out = fromKid(-2.0, -0.2, 0, G.cart || undefined);
+    hopTo(P, () => out, "walk", 0.5);
+  }
+  R.userData.person = P.mode !== "cart" && !P.hop;   // riding: part of the cart (the cart's own box is solid)
+  if (P.hop) {
+    const H = P.hop; H.t += dt;
+    const k = Math.min(1, H.t / H.dur), e = k * k * (3 - 2 * k), to = H.to();
+    p.set(H.fx + (to.x - H.fx) * e, H.fy + (to.y - H.fy) * e + Math.sin(k * Math.PI) * 0.75, H.fz + (to.z - H.fz) * e);
+    const dx = to.x - H.fx, dz = to.z - H.fz;
+    if (H.mode === "cart") R.rotation.y = G.yaw; else if (Math.hypot(dx, dz) > 0.1) R.rotation.y = Math.atan2(dx, dz);
+    P.update(dt, 0, "hop");
+    if (k >= 1) { P.mode = H.mode; P.hop = null; P.still = 0; }
+    return;
+  }
+  if (P.mode === "cart") {
+    const s = fromKid(SEAT.x, SEAT.z, SEAT.y);
+    p.set(s.x, s.y, s.z); R.rotation.y = G.yaw;
+    P.update(dt, 0, "sit");
+    return;
+  }
+  p.y = 0;
+  const bx = px - Math.sin(G.yaw) * 1.4 + Math.cos(G.yaw) * 0.9, bz = pz - Math.cos(G.yaw) * 1.4 - Math.sin(G.yaw) * 0.9;
+  const dx = bx - p.x, dz = bz - p.z, d = Math.hypot(dx, dz);
+  const sp = d > 0.4 ? Math.min(9, d * 3) : 0;
+  if (d > 20) { p.x = bx; p.z = bz; }
+  else if (sp) { p.x += dx / d * sp * dt; p.z += dz / d * sp * dt; avoid(p, 0.35, R, { skip: G.player && G.player.root }); R.rotation.y = Math.atan2(dx, dz); }
+  else avoid(p, 0.35, R, { skip: G.player && G.player.root });   // sitting: shuffle out of a helper's way
+  // stopped a moment: sit down and look the way you look
+  P.still = sp ? 0 : (P.still || 0) + dt;
+  P.update(dt, sp, P.still > 1.2 ? "sit" : null);
+}
+export const puppyBusy = () => !!(npcs.puppy && (npcs.puppy.hop || npcs.puppy.mode === "cart"));
 
 // ---------------------------------------------------------------- ice-cream truck
 function makeTruck() {
@@ -299,16 +359,7 @@ export function updateNpcs(dt) {
     if (d < 0.2) { o.tx = rand(-52.5, -43.5); o.tz = rand(42, 52.5); o.wait = rand(0.5, 2.5); continue; }
     p.x += dx / d * 2 * dt; p.z += dz / d * 2 * dt; avoid(p, 0.4, o.d.root); o.d.root.rotation.y = Math.atan2(dx, dz); o.d.update(dt, 2);
   }
-  // puppy follows a step behind
-  if (npcs.puppy) {
-    const p = npcs.puppy.root.position;
-    const bx = px - Math.sin(G.yaw) * 1.4 + Math.cos(G.yaw) * 0.9, bz = pz - Math.cos(G.yaw) * 1.4 - Math.sin(G.yaw) * 0.9;
-    const dx = bx - p.x, dz = bz - p.z, d = Math.hypot(dx, dz);
-    const sp = d > 0.4 ? Math.min(9, d * 3) : 0;
-    if (d > 20) { p.x = bx; p.z = bz; }
-    else if (sp) { p.x += dx / d * sp * dt; p.z += dz / d * sp * dt; avoid(p, 0.35, npcs.puppy.root, { skip: G.player && G.player.root }); npcs.puppy.root.rotation.y = Math.atan2(dx, dz); }
-    npcs.puppy.update(dt, sp);
-  }
+  if (npcs.puppy) updatePuppy(dt, px, pz);
   // top the walkers back up (bodies come free as people leave), far from you so nobody pops in on screen.
   // Walkers came out first (before you, your friends, the neighbours): a walker who turns out to be wearing the same
   // body as someone else heads home, and a different one comes out later.

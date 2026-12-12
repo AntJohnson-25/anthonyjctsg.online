@@ -1,7 +1,7 @@
 // Jobs you do out in the town instead of in a mini-game panel (2026-12-08, the user's ask):
 //   carwash - the client's car parks at the curb out front with mud on all four sides. A glowing spot by each side:
 //             stand on it and tap the action button to scrub (bubbles, the mud fades). All four clean -> get paid.
-//   dogwalk - the client's dog (Wrong Door's Meshy dog, on a leash) trots behind you; glowing arrows (the same trail
+//   dogwalk - the client's dog (Wrong Door's Meshy dog, on a leash) leads out in front of you (2026-12-12); glowing arrows (the same trail
 //             as "go home") lead you round the client's block on the sidewalks and back to their door.
 // Every job (these and the mini-game ones) ends with a handshake with the client (Run It Up's shake_1 / shake_2 pair,
 // 1.8x, cut before the slow settle: ~1.9 s), then the pay.
@@ -280,10 +280,22 @@ async function dogWalk(j) {
 const _h = new THREE.Vector3();
 function updateDog(j, dt) {
   const D = j.dog, p = D.root.position;
-  // follow on the leash: catch up when it goes tight, wait when it's slack
-  const dx = G.pos.x - D.x, dz = G.pos.z - D.z, d = Math.hypot(dx, dz);
+  // 2026-12-12 (user): "the dog should always be in front of the character", walking or in the golf cart. The dog
+  // leads on the leash: it heads for a spot out in front of the kid (further out past the cart's nose when driving)
+  // and swings round when the kid turns. Stopped, it waits out front and sniffs.
+  const lead = G.driving ? 3.6 : 1.9;
+  const tx = G.pos.x + Math.sin(G.yaw) * lead, tz = G.pos.z + Math.cos(G.yaw) * lead;
+  const dx = tx - D.x, dz = tz - D.z, d = Math.hypot(dx, dz);
   let sp = 0;
-  if (d > 1.7) { sp = Math.min(10, (d - 1.5) * 4); D.x += dx / d * sp * dt; D.z += dz / d * sp * dt; D.yaw = Math.atan2(dx, dz); }
+  if (d > 14) { D.x = tx; D.z = tz; }   // left far behind (a teleport, the auto-walk): just be there
+  else if (d > 0.15) {
+    sp = Math.min(G.driving ? 16 : 11, d * 5);
+    D.x += dx / d * sp * dt; D.z += dz / d * sp * dt;
+  }
+  // face where it's trotting; standing (or only shuffling), face the way the kid faces
+  let want = sp > 1.2 ? Math.atan2(dx, dz) : G.yaw, dy = want - D.yaw;
+  while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+  D.yaw += dy * Math.min(1, dt * 8);
   const q = { x: D.x, z: D.z }; collide(q, 0.35); D.x = q.x; D.z = q.z;
   // Meshy's dog has no rig: a trot bounce and a waddle while it moves (Wrong Door's trick), a sniff when it stops
   const mv = Math.min(1, sp / 3);

@@ -200,12 +200,22 @@ export function makeDog(color = 0xc68642, scale = 1) {
   root.userData.person = true; root.userData.r = 0.45 * scale;   // solid to people and cars (solid.js)
   let ph = Math.random() * 6;
   return {
-    root, update(dt, speed = 0) {
+    // pose (2026-12-12): "sit" = rear down, front legs straight, nose up (in the golf cart, waiting by you);
+    // "hop" = legs tucked mid-jump; "beg" = up on the back legs (a trick); "roll" = over on its back (a trick)
+    root, update(dt, speed = 0, pose = null) {
       ph += dt * (6 + speed * 3);
       const k = Math.min(1, speed / 3);
-      legs.forEach((l, i) => { l.rotation.x = Math.sin(ph + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI : 0)) * 0.7 * k; });
-      tail.rotation.y = Math.sin(ph * 2.2) * 0.6;
-      b.position.y = speed > 0.2 ? Math.abs(Math.sin(ph)) * 0.05 : 0;
+      const sit = pose === "sit" ? 1 : pose === "beg" ? 2 : 0;
+      // legs: i = 0 back-left, 1 front-left, 2 back-right, 3 front-right
+      legs.forEach((l, i) => {
+        const back = i % 2 === 0;
+        l.rotation.x = pose === "hop" ? (back ? -0.9 : 0.9) : sit ? (back ? 1.25 : sit === 2 ? -1.1 : 0.35) : pose === "roll" ? Math.sin(ph * 1.5 + i) * 0.5 : Math.sin(ph + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI : 0)) * 0.7 * k;
+      });
+      tail.rotation.y = Math.sin(ph * (sit ? 3 : 2.2)) * 0.6;
+      const tilt = sit === 2 ? -1.0 : sit ? -0.5 : 0;
+      b.rotation.x += (tilt - b.rotation.x) * Math.min(1, dt * 10);
+      b.rotation.z += ((pose === "roll" ? Math.PI : 0) - b.rotation.z) * Math.min(1, dt * 8);
+      b.position.y = sit === 2 ? 0.2 * scale : sit ? 0.12 * scale : pose === "roll" ? 1.0 * scale : speed > 0.2 ? Math.abs(Math.sin(ph)) * 0.05 : 0;
     }
   };
 }

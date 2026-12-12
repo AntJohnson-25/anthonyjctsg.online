@@ -349,5 +349,10 @@ export const STICKERS = {
   chores: { icon: "🧹", name: "Did your chores" },
   swim: { icon: "🏊", name: "Pool day" },
   dance: { icon: "💃", name: "Family dance party" },
-  sickday: { icon: "🤒", name: "Rested on a sick day" }
+  sickday: { icon: "🤒", name: "Rested on a sick day" },
+  // 2026-12-12: playing with your dreams (dreamplay.js)
+  biketrail: { icon: "🚲", name: "Rode the Bike Trail" },
+  turbolap: { icon: "🏁", name: "Raced a Turbo Lap" },
+  puppyplay: { icon: "🎾", name: "Puppy best friends" },
+  painter: { icon: "🎨", name: "Little artist" }
 };
