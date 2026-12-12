@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { makeActor, makeDog, SKINS, HAIRS, SHIRTS, PANTS, bodiesInUse, freeBodies, baseBody } from "./actors.js";
 import { avoid, addVehicles, clearAhead } from "./solid.js";
+import { navStep } from "./nav.js";
 import { Batch, GEO, vcMat } from "./batch.js";
 import { ROADS, HOUSES, NEIGHBORS, house } from "./town.js";
 import { G } from "./ctx.js";
@@ -15,6 +16,7 @@ const all = [];   // every actor, for distance culling
 // Same look every time for the same name: the same townsfolk body (actors.js picks it from the name), and the same
 // colours for the stand-in shown until that body has loaded.
 function seeded(name, extra = {}) {
+  if (extra.body && TOWN[extra.body] && !extra.sex) extra = { ...extra, sex: TOWN[extra.body].sex };   // the stand-in matches the body
   let hsh = 0; for (const ch of name) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
   const r = (n) => { hsh = (hsh * 1103515245 + 12345) >>> 0; return (hsh >>> 8) % n; };
   return makeActor({ seed: name, skin: SKINS[r(SKINS.length)], hair: HAIRS[r(HAIRS.length)], shirt: SHIRTS[r(SHIRTS.length)], pants: PANTS[r(PANTS.length)], style: ["short", "long", "puffs", "short", "bald"][r(5)], ...extra });
@@ -98,20 +100,28 @@ export function setHosts(daily) {
     // a neighbour is never wearing Grandma's or a shopkeeper's body, or anybody else's on the map (2026-12-10)
     let body = neighbourBody(h.name);
     if (bodiesInUse().has(baseBody(body))) sendWalkerHome(baseBody(body));
-    if (bodiesInUse().has(baseBody(body))) { const sx = nameSex(h.name), free = freeBodies(false).filter((b) => !sx || TOWN[b].sex === sx); if (free.length) body = free[0]; }
+    if (bodiesInUse().has(baseBody(body))) { const sx = nameSex(h.name), free = freeBodies(false).filter((b) => (!sx || TOWN[b].sex === sx) && !AMBIGUOUS.has(b)); if (free.length) body = free[0]; }
+    // never a man for a Ms. or a woman for a Mr. (2026-12-12, user: "this needs to be completely fixed"): last resort,
+    // the neighbour's own body even if someone else wears it
+    const want = nameSex(h.name);
+    if (want && TOWN[body] && TOWN[body].sex !== want) body = neighbourBody(h.name);
     npcs.hosts[id] = place(seeded(h.name, { body }), x, z, h.face === "n" ? Math.PI : 0);
   }
 }
 // 2026-12-10 (user): "I did a job for a woman and it said get paid by Mr. X." The body used to be any grown-up picked
 // by a hash of the name. Now it matches the title: Mr. / Grandpa get a man's body, Ms. / Mrs. / Miss a woman's (a
 // family like the Nguyens either), and neighbours of the same sex are handed different bodies in house order.
+// bodies that can read as the other sex from the game's camera height (beach_m: long hair, open shirt): walkers only,
+// never a named Mr. or Ms. at a door
+const AMBIGUOUS = new Set(["beach_m_t"]);
+export const hostSex = (id) => { const a = npcs.hosts[id]; const b = a && a.root.userData.bodyId; return b && TOWN[b] ? TOWN[b].sex : null; };
 export const nameSex = (name) => /^(Mr\.|Grandpa|Uncle|Coach)\b/.test(name) ? "m" : /^(Ms\.|Mrs\.|Miss|Grandma|Auntie)\b/.test(name) ? "f" : null;
 let NB = null;
 function neighbourBody(name) {
   if (!NB) {
     NB = {};
     const keep = new Set(Object.values(KEEPER_BODY));
-    const pool = ADULTS.filter((b) => !keep.has(b));
+    const pool = ADULTS.filter((b) => !keep.has(b) && !AMBIGUOUS.has(b));
     const used = { m: 0, f: 0 };
     for (const h of HOUSES) {
       if (!NEIGHBORS[h.id]) continue;
@@ -122,7 +132,7 @@ function neighbourBody(name) {
   }
   if (NB[name]) return NB[name];
   const sx = nameSex(name), keep = new Set(Object.values(KEEPER_BODY));
-  const pool = ADULTS.filter((b) => !keep.has(b) && (!sx || TOWN[b].sex === sx));
+  const pool = ADULTS.filter((b) => !keep.has(b) && !AMBIGUOUS.has(b) && (!sx || TOWN[b].sex === sx));
   let hsh = 0; for (const ch of name) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
   return pool[hsh % pool.length];
 }
@@ -288,11 +298,17 @@ export function updateNpcs(dt) {
   const px = G.pos.x, pz = G.pos.z;
   for (const w of npcs.walkers) {
     if (w.wait > 0) { w.wait -= dt; w.a.update(dt, 0); continue; }
-    const dx = w.to.x - w.a.root.position.x, dz = w.to.z - w.a.root.position.z, d = Math.hypot(dx, dz);
+    const wp = w.a.root.position, d = Math.hypot(w.to.x - wp.x, w.to.z - wp.z);
     if (d < 0.2) { const opts = neighbors(w.to).filter((n) => n !== w.from); w.from = w.to; w.to = pick(opts.length ? opts : neighbors(w.to)); if (Math.random() < 0.2) w.wait = rand(1, 3); continue; }
-    w.a.root.position.x += dx / d * w.speed * dt; w.a.root.position.z += dz / d * w.speed * dt;
-    avoid(w.a.root.position, 0.35, w.a.root);   // round people, carts, the truck
+    // the smart route (nav.js, from Run It Up): round a stand, a fence or a house corner, not into it
+    const nx = navStep(w, wp, w.to), dx = nx.x - wp.x, dz = nx.z - wp.z, dn = Math.hypot(dx, dz) || 1;
+    const ox = wp.x, oz = wp.z;
+    wp.x += dx / dn * Math.min(dn, w.speed * dt); wp.z += dz / dn * Math.min(dn, w.speed * dt);
+    avoid(wp, 0.35, w.a.root);   // round people, carts, the truck
     w.a.root.rotation.y = Math.atan2(dx, dz);
+    // still boxed in after a few seconds (a crowd, a parked cart): turn round and take another sidewalk
+    w.stuck = Math.hypot(wp.x - ox, wp.z - oz) < w.speed * dt * 0.25 ? (w.stuck || 0) + dt : 0;
+    if (w.stuck > 2.5) { w.stuck = 0; const t = w.to; w.to = w.from; w.from = t; w.nav = null; }
     w.a.update(dt, w.speed);
     if (!w.waved && Math.hypot(px - w.a.root.position.x, pz - w.a.root.position.z) < 3) { w.waved = true; w.a.emote(pick(["👋", "😊", "🙂"]), 1.6); }
     if (w.waved && Math.hypot(px - w.a.root.position.x, pz - w.a.root.position.z) > 12) w.waved = false;
@@ -320,9 +336,11 @@ export function updateNpcs(dt) {
         } else { removeActor(c.a); npcs.customers.splice(i, 1); continue; }
       } else {
         const ox = p.x, oz = p.z;
-        p.x += dx / d * sp * dt; p.z += dz / d * sp * dt;
+        // the smart route (nav.js): round the stand's table, a fence, the bus, never straight into them
+        const nx = navStep(c, p, { x: tx, z: tz }), ex = nx.x - p.x, ez = nx.z - p.z, en = Math.hypot(ex, ez) || 1;
+        p.x += ex / en * Math.min(en, sp * dt); p.z += ez / en * Math.min(en, sp * dt);
         avoid(p, 0.35, c.a.root);   // round the truck, carts, other customers (2026-12-10)
-        c.a.root.rotation.y = Math.atan2(dx, dz);
+        c.a.root.rotation.y = Math.atan2(ex, ez);
         // boxed in (someone's standing on their spot): close enough after a moment
         c.stuck = Math.hypot(p.x - ox, p.z - oz) < sp * dt * 0.3 ? (c.stuck || 0) + dt : 0;
         if (c.stuck > 1.2 && d < 1.6) { p.x = ox; p.z = oz; if (c.state === "in") { c.tx = p.x; c.tz = p.z; } else if (c.state === "step") { c.sx = p.x; c.sz = p.z; } else c.t = 99; }

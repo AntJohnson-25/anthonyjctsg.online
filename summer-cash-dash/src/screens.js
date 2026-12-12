@@ -3,7 +3,7 @@
 import * as E from "./econ.js";
 import { S, use, newProfile, save, earn, spend, sticker, tip, applySplit, interest, endDay, nextDay, startDay, emit, clockText, capacity } from "./state.js";
 import { profiles, settings, store, deleteProfile } from "./save.js";
-import { SPOTS, HOUSES, ROADS } from "./town.js";
+import { SPOTS, HOUSES, ROADS, CULS } from "./town.js";
 import { panel, h, btn, coin, toast, confetti, closeAll } from "./ui.js";
 import { speak, sfx, Music, unlockAudio } from "./audio.js";
 import { openWorkbench, openShop } from "./hustles/yardsale.js";
@@ -373,9 +373,11 @@ export function openMap() {
   const p = panel({ title: "Map", icon: "🗺️", wide: true, cls: "mappanel", sayKey: "map", sayText: "Map. Tap a place and follow the arrow!" });
   const S2 = 300, cv = h("canvas", { width: S2, height: S2, class: "mapcv" });
   const g = cv.getContext("2d");
-  const k = S2 / 140, X = (x) => (x + 70) * k, Z = (z) => (z + 70) * k;
+  // (2026-12-12: wide enough for the cul-de-sacs out past the ring road)
+  const k = S2 / 236, X = (x) => (x + 118) * k, Z = (z) => (z + 118) * k;
   g.fillStyle = "#95d5b2"; g.fillRect(0, 0, S2, S2);
-  g.fillStyle = "#6c757d"; for (const r of ROADS) { g.fillRect(X(-70), Z(r - 4), S2, 8 * k); g.fillRect(X(r - 4), Z(-70), 8 * k, S2); }
+  g.fillStyle = "#6c757d"; for (const r of ROADS) { g.fillRect(X(-68), Z(r - 4), 136 * k, 8 * k); g.fillRect(X(r - 4), Z(-68), 8 * k, 136 * k); }
+  for (const c of CULS) { g.fillRect(X(Math.min(c.x0, c.x1) - 3), Z(c.z - 4), (Math.abs(c.x1 - c.x0) + 6) * k, 8 * k); g.beginPath(); g.arc(X(c.bulb.x), Z(c.bulb.z), c.bulb.r * k, 0, 7); g.fill(); }
   g.fillStyle = "#f3e3c3"; g.fillRect(X(-14), Z(-14), 28 * k, 28 * k);
   g.fillStyle = "#48cae4"; g.fillRect(X(32), Z(-46), 16 * k, 9 * k);
   for (const hs of HOUSES) { g.fillStyle = "#" + hs.roof.toString(16).padStart(6, "0"); g.fillRect(X(hs.x - 4), Z(hs.z - 3.5), 8 * k, 7 * k); }

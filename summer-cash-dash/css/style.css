@@ -331,3 +331,16 @@ label { font-weight: bold; }
 .mmcard.p0 { outline: 4px solid var(--blue); } .mmcard.p1 { outline: 4px solid var(--pink); }
 .mmcard:disabled { cursor: default; }
 @media (max-height: 520px) { .dpad { height: 50px; font-size: 26px; } .overlay.live.dance .pbody > p.fine { display: none; } }
+
+/* 2026-12-12: the dinner conversation bar (evening.js): docked at the bottom, the table stays in view */
+.dinnerbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom)); width: min(620px, 96vw); background: rgba(255,253,245,0.94); border: 4px solid #fff; border-radius: 22px; box-shadow: var(--shadow); padding: 10px 14px; z-index: 40; pointer-events: auto; animation: pop .2s; }
+.dinnerbar .dline { font-weight: 800; text-align: center; margin: 2px 0 8px; font-size: 18px; }
+.dinnerbar .dchoices { justify-content: center; gap: 8px; }
+.dinnerbar .dchoices .btn { flex: 1 1 160px; }
+/* the dance pad: slimmer so the dancers show above it */
+.overlay.live.dance .panel { width: min(440px, 96vw); max-height: 40vh; max-height: 40dvh; background: rgba(255,253,245,0.7); }
+.overlay.live.dance .phead { padding: 4px 12px; font-size: 15px; }
+.overlay.live.dance .pbody > p.fine { display: none; }
+.overlay.live.dance .dancecv { max-height: 15vh; max-height: 15dvh; }
+.overlay.live.dance .dancepads { gap: 6px; margin-top: 6px; }
+.overlay.live.dance .dpad { height: 46px; font-size: 24px; }

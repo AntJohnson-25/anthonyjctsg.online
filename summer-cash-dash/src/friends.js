@@ -2,6 +2,7 @@
 // each day (the park, the pool, the skate ramp, the fountain, the garden; never wearing the player's own body). Walk up
 // and tap 👋 to hang out: pick a business to run together today. Both chip in; what the business makes today is split
 // the way you agreed at bedtime (state.js endDay). Chip in more = keep a bigger share: that's what owning more means.
+import { navStep } from "./nav.js";
 import * as E from "./econ.js";
 import { S, save, spend, sticker, tip, venture } from "./state.js";
 import { makeActor } from "./actors.js";
@@ -65,7 +66,7 @@ function partnerGoal(o) {
     const c = G.stand.counter;
     return { x: G.stand.x + 0.95, z: G.stand.z - c.dir * 0.05, face: { x: G.stand.x + 0.95, z: c.z + c.dir * 3 }, hold: "bartend" };
   }
-  if (G.job) { const p = partnerPlan(G.job, me, o.f.name); if (p && !p.beside) return p; if (p) return { ...beside(), face: null, carry: p.carry, side: true }; }
+  if (G.job) { const p = partnerPlan(G.job, me, o.f.name, o.a); if (p && !p.beside) return p; if (p) return { ...beside(), face: null, carry: p.carry, side: true }; }
   // the yard sale team: at your front door, calling buyers over from the street
   if (v.kind === "sale") {
     const hs = house("home");
@@ -114,9 +115,12 @@ function updatePartner(o, dt, goalFn = partnerGoal, back = 1.7) {
     const settle = goal && !goal.side ? 0.2 : 0.35;   // (0.2: a nudge from someone beside them still counts as there)
     if (d > settle) {
       const want = Math.min(4.2, d * 2.2 + 0.4), st = Math.min(d, want * dt);
-      p.x += dx / d * st; p.z += dz / d * st; speed = want;
-      if (!G.driving) avoid(p, 0.33, a.root, { statics: false, pets: false });   // round people, animals, carts, the truck (they walk your trail)
-      a.root.rotation.y = turnTo(a.root.rotation.y, Math.atan2(dx, dz), dt * 10);
+      // heading for a work spot (a rose bush, a side of the car, the shelf): the smart route round the house, the
+      // car, the fence (nav.js, from Run It Up), and walls are solid; on your trail they walk where you walked
+      const routed = goal && !goal.side ? navStep(o, p, to) : to, rx = routed.x - p.x, rz = routed.z - p.z, rd = Math.hypot(rx, rz) || 1;
+      p.x += rx / rd * Math.min(rd, st); p.z += rz / rd * Math.min(rd, st); speed = want;
+      if (!G.driving) avoid(p, 0.33, a.root, { statics: !!(goal && !goal.side && !goal.through), pets: false });   // round people, animals, carts, the truck
+      a.root.rotation.y = turnTo(a.root.rotation.y, Math.atan2(rx, rz), dt * 10);
     }
   }
   const arrived = goal && speed === 0;

@@ -13,6 +13,7 @@ import { panel, h, btn, toast, confetti } from "./ui.js";
 import { sfx, speak } from "./audio.js";
 import { cousinName } from "./cousin.js";
 import { rhythmGame, memoryHost, memoryView } from "./evegames.js";
+import * as E_ECON from "./econ.js";
 
 export const DINNER = 19;   // 7 pm
 const GF = 0.47, UF = 2.62;
@@ -23,7 +24,8 @@ const kidAt = (u, v, yawH, y, pose) => {
   G.pose = pose; G.poseKeep = true;
   G.scenePlace = (p) => { G.pos.x = w.x; G.pos.z = w.z; G.yaw = yaw; p.root.position.set(w.x, y, w.z); p.root.rotation.y = yaw; if (p.body) p.body.rotation.x = 0; };
 };
-const holdOn = (a, k) => { if (a && a.hold) { a.holding = k; a.hold(k && a.has && a.has(k) ? k : null); } };
+// (the pose is remembered even on a stand-in, so the real body takes it up when it lands: actors.js attachBody)
+const holdOn = (a, k) => { if (!a) return; a.holding = k; if (a.hold) a.hold(k && a.has && a.has(k) ? k : null); };
 const cousin = () => (G.cousinActor ? G.cousinActor() : null);
 const ev = () => G.evening;
 
@@ -46,8 +48,10 @@ export function startEvening() {
   else toast("Dinner time! Mom's calling you home. 🍝", { icon: "🏠", say: true, key: "dinner", ms: 4000 });
   if (G.home) return dinner();
   const d = H.homeDoorPos();
-  G.auto = G.roadPath ? G.roadPath(G.pos, d) : [d];
   G.guide = { x: d.x, z: d.z, id: "home", label: "Home" };
+  // in the golf cart: you drive it home yourself (the arrow and the glowing trail show the way); on foot: walk home
+  if (G.driving) { G.auto = null; toast("Drive the cart home! Follow the glowing arrows. 🛺", { icon: "🛺", ms: 3500 }); }
+  else G.auto = G.roadPath ? G.roadPath(G.pos, d) : [d];
 }
 export function updateEvening(dt) {
   const E = ev(); if (!E) return;
@@ -55,7 +59,14 @@ export function updateEvening(dt) {
   if (E.step === "walk") {
     const d = H.homeDoorPos();
     if (G.home) return dinner();
-    if (Math.hypot(d.x - G.pos.x, d.z - G.pos.z) < 2.2 || E.t > 30) {   // at the door (or it's taking too long: Mom fetches you)
+    const near = Math.hypot(d.x - G.pos.x, d.z - G.pos.z);
+    // driving: pull up near the house (the driveway or the front path, slowed down) and the cart parks itself;
+    // you get longer to drive home than to walk (90 s) before Mom fetches you
+    if (G.driving && ((near < 9 && Math.abs(G.vel || 0) < 2.5) || E.t > 90)) {
+      G.auto = null; G.guide = null;
+      G.parkCartHome && G.parkCartHome();
+      H.walkIn(G);
+    } else if (!G.driving && (near < 2.2 || E.t > 30)) {   // at the door (or it's taking too long: Mom fetches you)
       G.auto = null; G.guide = null;
       if (E.t > 30) { G.pos.x = d.x; G.pos.z = d.z; }
       H.walkIn(G);
@@ -69,11 +80,19 @@ function dinner() {
   G.auto = null; G.guide = null;
   if (G.home) { G.home.path = null; G.home.zone = "g"; G.home.y = GF; }
   const P = H.familyParents();
-  for (const k of ["mom", "dad"]) if (P[k]) { P[k].scripted = true; G.scenePlaced.add(P[k]); }
+  for (const k of ["mom", "dad"]) if (P[k]) { P[k].scripted = true; P[k].root.visible = true; G.scenePlaced.add(P[k]); }
   if (P.mom) { H.seatActor(P.mom, 0); holdOn(P.mom, "seated"); }
   if (P.dad) { H.seatActor(P.dad, 1); holdOn(P.dad, "seated"); }
+  // the cousin takes the third chair (also if her body only lands after dinner has started)
+  const seatCousin = () => {
+    const c = cousin();
+    if (!c || G.scenePlaced.has(c) || c.root.visible === false || !S.cousin || !S.cousin.arrived) return;
+    G.scenePlaced.add(c); H.seatActor(c, 2); holdOn(c, "seated");
+    if (eaters && !eaters.includes(c)) eaters.push(c);
+  };
+  let eaters = null;
+  seatCousin();
   const c = cousin();
-  if (c && c.root.visible !== false && S.cousin && S.cousin.arrived) { G.scenePlaced.add(c); H.seatActor(c, 2); holdOn(c, "seated"); }
   const s = H.SEATS[3];
   kidAt(s.u, s.v, s.yaw, GF + 0.06, "seated");
   // spaghetti night: a plate of pasta and a glass of milk at each place, garlic bread in the middle
@@ -92,15 +111,122 @@ function dinner() {
   if (grp) { grp.add(g); E.extras.push(g); }
   const made = S.wallet - (S.today ? S.today.startWallet : S.wallet);
   const cz = S.cousin && S.cousin.arrived ? cousinName() : null;
-  const lines = [
-    made > 0 ? `Mom: "How was business today? You made $${made}! 🎉"` : `Mom: "Every business has slow days. Tomorrow's a new day! ☀️"`,
-    `Dad: "Pass the garlic bread, boss! 🍞"`,
-    cz ? `${cz}: "This spaghetti is SO good! 😋"` : `Mom: "Eat your veggies, sweetheart! 🥦"`
+  // 2026-12-12 (user): "the dinner scene needs to be interactive: showing us at the table, bubbles near the person
+  // speaking to us, then it comes to us, we select our answer for a brief dialogue. The family should all be seated at
+  // the table eating and drinking." The camera looks at the table; each line is a speech bubble over whoever says it;
+  // your turn = 2-3 answers in a small bar at the bottom (the table stays in view); your answer pops up over your head.
+  G.camFocus = { ...H.toW(1.6, -1.1), y: GF + 0.1, dist: 6.6, pitch: 0.82 };
+  speak("Supper's on the table, sugar!", "dinnertable");
+  const me = G.player, mom = P.mom, dad = P.dad;
+  const DR = E_ECON.DREAMS || {}, dream = S.dream && DR[S.dream] ? DR[S.dream].name : null;
+  const script = [
+    { who: mom, say: made > 0 ? `How was business today? You made $${made}! 🎉` : "How was your day, sweetie? ☀️",
+      you: [["It was awesome! 🍋", { who: mom, say: "That's my little hustler! 😄" }],
+        ["Kinda tiring... 😅", { who: mom, say: "Hard work pays off. Eat up! 🍝" }],
+        ["I saved most of it! 🐷", { who: dad, say: "Smart! Pay yourself first. 💪" }]] },
+    { who: dad, say: "Pass the garlic bread, boss! 🍞",
+      you: [["Here you go, Dad! 🍞", { who: dad, say: "Thanks, boss! 😋" }],
+        ["Only if you say please! 😜", { who: dad, say: "Pleeease? 😂" }]] },
+    cz ? { who: "cz", say: "This spaghetti is SO good! 😋",
+      you: [["Mom's the best cook! 👩‍🍳", { who: mom, say: "Aww, thank you, baby! ❤️" }],
+        ["Race you to finish! 🏁", { who: "cz", say: "You're ON! 😆" }]] }
+      : { who: mom, say: "Eat your veggies, sweetheart! 🥦",
+        you: [["Okay, Mom! 🥦", { who: mom, say: "That's my baby! 💛" }],
+          ["Do I have to? 🙈", { who: dad, say: "Yes! Veggies = muscles! 💪" }]] },
+    { who: dad, say: "So what are you saving up for?",
+      you: [[dream ? `My ${dream}! 🌟` : "Something BIG! 🌟", { who: dad, say: "Keep saving and you'll get there! 🙌" }],
+        ["Something for Grandma Lou 💝", { who: mom, say: "That is SO sweet of you. 🥹" }],
+        ["Not sure yet 🤔", { who: mom, say: "Saving now means choices later! 🐷" }]] }
   ];
-  const p = panel({ title: "Family dinner", icon: "🍝", noClose: true, sayKey: "dinnertable", sayText: "Supper's on the table, sugar!" });
-  p.body.append(...lines.map((l) => h("p", { class: "say" }, l)),
-    btn("Yum! All done", () => { p.close(true); afterDinner(); }, { icon: "😋", cls: "go" }));
-  const emo = setInterval(() => { if (ev() !== E || E.step !== "dinner") return clearInterval(emo); const all = [P.mom, P.dad, c].filter(Boolean); const a = all[Math.floor(Math.random() * all.length)]; a && a.emote && a.emote(["😋", "😄", "🍝"][Math.floor(Math.random() * 3)], 1.4); }, 2200);
+  const bar = dinnerBar();
+  E.bar = bar;
+  // everyone eats and drinks: a bite or a sip every few seconds, out of step
+  eaters = [mom, dad, cz ? c : null, me].filter(Boolean);
+  const munch = setInterval(() => {
+    if (ev() !== E || E.step !== "dinner") return clearInterval(munch);
+    const a = eaters[Math.floor(Math.random() * eaters.length)];
+    if (a && typeof a.arms === "function") a.arms("drink_stand", 1.25, 0.9, 4.2);   // (a stand-in's a.arms is its arm parts)
+    seatCousin();
+    if (a && a.emote && Math.random() < 0.3) a.emote(["😋", "🍝", "🥛"][Math.floor(Math.random() * 3)], 1.2);
+  }, 1300);
+  let k = 0;
+  const W = (w) => (w === "cz" ? cousin() : w);   // (the cousin, looked up when she speaks)
+  const live = () => ev() === E && E.step === "dinner";
+  const next = () => {
+    if (!live()) return;
+    const L = script[k++];
+    if (!L) {
+      bar.show(null, [["Yum! All done 😋", () => { bar.close(); G.camFocus = null; afterDinner(); }]]);
+      return;
+    }
+    bubble(W(L.who), L.say, 2.8);
+    bar.show(nameOf(W(L.who), mom, dad, cousin(), cz) + ": " + L.say, null);
+    setTimeout(() => {
+      if (!live()) return;
+      bar.show("Your turn! What do you say?", L.you.map(([txt, reply]) => [txt, () => {
+        bubble(me, txt, 2.4); bar.show(null, null);
+        setTimeout(() => {
+          if (!live()) return;
+          bubble(W(reply.who), reply.say, 2.4); bar.show(nameOf(W(reply.who), mom, dad, cousin(), cz) + ": " + reply.say, null);
+          setTimeout(next, 2500);
+        }, 1500);
+      }]));
+    }, 2400);
+  };
+  E.dinnerNext = next;   // (the boot check)
+  setTimeout(next, 2600);   // (after the "Dinner time!" toast, which sits where the bar goes)
+}
+const nameOf = (a, mom, dad, c, cz) => (a === mom ? "Mom" : a === dad ? "Dad" : a === c ? cz : "");
+
+// A speech bubble over someone's head: white rounded box, the words in it, a little tail. Gone after `secs`.
+function bubble(a, text, secs = 2.6) {
+  if (!a || !a.root) return;
+  if (a.bubble && a.bubble.parent) a.bubble.parent.remove(a.bubble);
+  a.bubble = null;
+  const c = document.createElement("canvas"), x = c.getContext("2d"), F = 40;
+  if (!x) return;
+  x.font = `bold ${F}px system-ui, sans-serif`;
+  const words = text.split(" "), lines = [];
+  let ln = "";
+  for (const w of words) { const t = ln ? ln + " " + w : w; if (x.measureText(t).width > 520 && ln) { lines.push(ln); ln = w; } else ln = t; }
+  lines.push(ln);
+  const tw = Math.max(...lines.map((l) => x.measureText(l).width || l.length * 20));
+  c.width = Math.ceil(tw + 60); c.height = lines.length * (F + 10) + 60;
+  x.font = `bold ${F}px system-ui, sans-serif`;
+  const r = 28, w = c.width, hh = c.height - 22;
+  x.fillStyle = "#ffffff"; x.strokeStyle = "#2b2d42"; x.lineWidth = 5;
+  x.beginPath(); x.moveTo(r, 3); x.arcTo(w - 3, 3, w - 3, hh, r); x.arcTo(w - 3, hh, 3, hh, r);
+  x.lineTo(w / 2 + 18, hh); x.lineTo(w / 2, c.height - 3); x.lineTo(w / 2 - 18, hh);
+  x.arcTo(3, hh, 3, 3, r); x.arcTo(3, 3, w - 3, 3, r); x.closePath(); x.fill(); x.stroke();
+  x.fillStyle = "#2b2d42"; x.textAlign = "center"; x.textBaseline = "middle";
+  lines.forEach((l, i) => x.fillText(l, w / 2, 30 + (F + 10) * i + F / 2));
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  // (in the actor's parent, not on the body: a Meshy body's root is scaled, which would blow the bubble up and lift it
+  // far over their head; seated people don't move, so a fixed spot over their head is fine)
+  const k = 0.0034; sp.scale.set(c.width * k, c.height * k, 1);
+  const host = a.root.parent || a.root, top = a.holding === "seated" || (a === G.player && G.pose === "seated") ? 1.45 : 1.95;
+  sp.position.set(a.root.position.x, a.root.position.y + top + c.height * k / 2, a.root.position.z); sp.renderOrder = 10;
+  host.add(sp); a.bubble = sp;
+  setTimeout(() => { if (a.bubble === sp) a.bubble = null; host.remove(sp); tex.dispose(); sp.material.dispose(); }, secs * 1000);
+}
+G.sayBubble = bubble;   // (the boot check)
+// The dinner bar: one line of what's being said, and your answers, docked at the bottom so the table stays in view.
+function dinnerBar() {
+  const el = h("div", { class: "dinnerbar" }), line = h("div", { class: "dline" }), row = h("div", { class: "row wrap dchoices" });
+  el.append(line, row);
+  el.style.display = "none";
+  document.getElementById("overlays").append(el);
+  return {
+    el,
+    show(text, choices) {
+      line.textContent = text || ""; line.style.display = text ? "" : "none";
+      row.innerHTML = "";
+      for (const [t, fn] of choices || []) row.append(btn(t, () => { sfx.tap(); fn(); }, { cls: "go" }));
+      el.style.display = text || (choices && choices.length) ? "" : "none";
+    },
+    close() { el.remove(); }
+  };
 }
 
 // ---------------------------------------------------------------- after dinner: you choose (2026-12-10, user: "we should
@@ -154,11 +280,15 @@ export function danceParty(kind = "cousin", then) {
   G.pose = pickDance(); G.poseKeep = true;
   G.scenePlace = (p) => { G.pos.x = mx; G.pos.z = mz; G.yaw = yawC; p.root.position.set(mx, my, mz); p.root.rotation.y = yawC; if (p.body) p.body.rotation.x = 0; };
   sticker("dance"); sfx.yay();
+  // 2026-12-12 (user: "the dancing should be shown and not covered by the dance button game"): the camera frames the
+  // whole ring from a little higher and further back, and the dance pad is a slim bar at the bottom
+  // (aimed a little below the floor so the dancers sit in the top half of the screen, above the pad)
+  G.camFocus = { x: ctr.x, z: ctr.z, y: (inHouse ? GF : 0) - 1.4, dist: inHouse ? 8.2 : 9.5, pitch: 0.8 };
   const who = kind === "family" ? "Family dance party!" : kind === "friends" ? "Dance with your friends!" : "Dance with " + cousinName() + "!";
   speak("Now let's see them moves, baby!", "danceparty");
   const restore = () => {
     for (const s of saved) { G.scenePlaced.delete(s.a); s.a.scripted = s.scripted; s.a.root.position.copy(s.p); s.a.root.rotation.y = s.r; holdOn(s.a, null); }
-    G.pose = null; G.poseKeep = false; G.scenePlace = null;
+    G.pose = null; G.poseKeep = false; G.scenePlace = null; G.camFocus = null;
   };
   let hits = 0;
   const game = rhythmGame({
@@ -265,6 +395,8 @@ export function cleanup(E = ev()) {
   H.parentsHome();
   G.scenePlaced.clear();
   G.pose = null; G.poseKeep = false; G.scenePlace = null;
+  if (E.bar) E.bar.close();
+  G.camFocus = null;
   G.evening = null;
 }
 // (the boot check walks the evening without clicking)

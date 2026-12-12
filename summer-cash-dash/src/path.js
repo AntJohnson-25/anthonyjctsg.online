@@ -1,7 +1,7 @@
 // "Take me there": A* over a 1 m grid of the town, built from the same colliders the player bumps into,
 // then smoothed into a few straight legs.
 import { world } from "./world.js";
-import { EDGE } from "./town.js";
+import { OUTER as EDGE, walkable } from "./town.js";
 
 const N = EDGE * 2 + 1, OFF = EDGE, R = 0.6;
 const idx = (i, j) => j * N + i;
@@ -9,6 +9,8 @@ const cell = (v) => Math.round(v + OFF);
 
 function blockedGrid() {
   const g = new Uint8Array(N * N);
+  // (2026-12-12: the grid now reaches the cul-de-sacs; everything else past the ring road is off limits)
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (!walkable(i - OFF, j - OFF)) g[idx(i, j)] = 1;
   for (const c of world.colliders) {
     if (c.off) continue;
     const x0 = c.c ? c.x - c.r : c.x0, x1 = c.c ? c.x + c.r : c.x1, z0 = c.c ? c.z - c.r : c.z0, z1 = c.c ? c.z + c.r : c.z1;

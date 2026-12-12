@@ -4,7 +4,7 @@
 // (yard-sale tables, flea stalls, lemonade stands, gifts to the town, dreams).
 import * as THREE from "three";
 import { Batch, GEO, vcMat, SURF } from "./batch.js";
-import { ROADS, EDGE, HOUSES, SPOTS, TREEHOUSE, yard } from "./town.js";
+import { ROADS, EDGE, HOUSES, SPOTS, TREEHOUSE, yard, CULS, cul, onCulRoad } from "./town.js";
 import { clamp, lerp } from "./util.js";
 import { setupSun, makeSky, skyColors, makeLawnLife } from "./look.js";
 import { setVehicleEnvLevel } from "./vehicles.js";
@@ -49,7 +49,10 @@ export function collide(p, r) {
       }
     }
   }
-  p.x = clamp(p.x, -EDGE, EDGE); p.z = clamp(p.z, -EDGE, EDGE);
+  // the town's square, or out on a cul-de-sac (town.js CUL_AREAS): its rectangle joins the ring road
+  const a = cul(p.x, p.z, 0.5);
+  if (a) { p.x = clamp(p.x, a.x0, a.x1); p.z = clamp(p.z, a.z0, a.z1); }
+  else { p.x = clamp(p.x, -EDGE, EDGE); p.z = clamp(p.z, -EDGE, EDGE); }
   return p;
 }
 
@@ -612,6 +615,7 @@ function outskirts(B) {
     const a = rnd() * Math.PI * 2, r = 72 + rnd() * 45;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (Math.abs(x) < 67 && Math.abs(z) < 67) continue;
+    if (cul(x, z, 3)) continue;   // (not on the cul-de-sacs' streets, yards or houses)
     if (rnd() < 0.5) tree(B, x, z, 1 + rnd() * 0.6, false); else pine(B, x, z, 1.2 + rnd() * 0.8);
   }
   for (let i = 0; i < 14; i++) {
@@ -620,8 +624,39 @@ function outskirts(B) {
   }
   // block corners + street trees
   for (const cx of [-40, 40]) for (const cz of [-40, 0]) { if (cx === 40 && cz === -40) continue; tree(B, cx - 12.5, cz - 1.5, 0.75); tree(B, cx + 12.5, cz + 1.5, 0.75); }
-  sign("Welcome to SUNNY HOLLOW", 6, 1.2, "#ffb703", "#3d405b", -66.5, 2, -40, Math.PI / 2, null, { posts: true, postR: 0.1 });
+  sign("Welcome to SUNNY HOLLOW", 6, 1.2, "#ffb703", "#3d405b", -66.5, 2, -50, Math.PI / 2, null, { posts: true, postR: 0.1 });   // (2026-12-12: moved off Maple Court's corner)
+  culDeSacs(B);
   // (the parked cars are Meshy vehicles now: streets.js)
+}
+
+// 2026-12-12: the two cul-de-sacs (town.js CULS): a street out from the ring road, sidewalks both sides, a round
+// turnaround at the end with a planted island, a street sign at the corner, trees round the bulb
+function culDeSacs(B) {
+  for (const c of CULS) {
+    const len = Math.abs(c.x1 - c.x0) + 6, mx = (c.x0 + c.x1) / 2 - c.dir * 3;
+    as(B, SURF.concrete, () => {
+      for (const sd of [-1, 1]) { B.flat(mx, c.z + sd * 5, len, 2, C.walk, 0.08); B.flat(mx, c.z + sd * 6.1, len, 0.22, 0xc9c3b5, 0.14); }
+      B.add(GEO.cyl, c.bulb.x, 0, c.bulb.z, c.bulb.r + 2, 0.08, c.bulb.r + 2, C.walk);
+    });
+    as(B, SURF.asphalt, () => {
+      B.flat(mx, c.z, len, 8, C.road, 0.05);
+      B.add(GEO.cyl, c.bulb.x, 0, c.bulb.z, c.bulb.r, 0.09, c.bulb.r, C.road);
+    });
+    // centre dashes down the street
+    for (let x = Math.min(c.x0, c.x1) + 2; x < Math.max(c.x0, c.x1) - 1; x += 4) B.flat(x, c.z, 2, 0.25, C.mark, 0.11);
+    // the island in the bulb: grass, a kerb, a tree
+    as(B, SURF.grass, () => B.add(GEO.cyl, c.bulb.x, 0, c.bulb.z, 3, 0.18, 3, 0x74c69d));
+    B.add(GEO.cyl, c.bulb.x, 0, c.bulb.z, 3.2, 0.14, 3.2, 0xc9c3b5);
+    tree(B, c.bulb.x, c.bulb.z, 0.9);
+    circ(c.bulb.x, c.bulb.z, 3.2);
+    // trees round the far side of the bulb, and lamps
+    for (const a of [-0.9, -0.45, 0, 0.45, 0.9]) { const ang = (c.dir > 0 ? 0 : Math.PI) + a; tree(B, c.bulb.x + Math.cos(ang) * (c.bulb.r + 5), c.bulb.z + Math.sin(ang) * (c.bulb.r + 5), 0.8); }
+    lamp(B, c.x1 - (c.dir > 0 ? 0 : 30) + 2, c.z + 6.2, Math.PI);
+    lamp(B, c.x0 + (c.dir > 0 ? 30 : 0) - 2, c.z - 6.2, 0);
+    // the street sign at the corner with the ring road
+    const corner = c.dir < 0 ? c.x1 + 1 : c.x0 - 1;
+    sign(c.name, 4.2, 0.9, "#2d6a4f", "#ffffff", corner, 2.4, c.z + 6.6, c.dir < 0 ? Math.PI / 2 : -Math.PI / 2, null, { posts: true, postR: 0.07 });
+  }
 }
 
 // ---------------------------------------------------------------- dynamic bits
@@ -788,6 +823,8 @@ function lawnLife(scene) {
   const solid = (x, z, m) => world.colliders.some((c) => c.c ? Math.hypot(x - c.x, z - c.z) < c.r + m : x > c.x0 - m && x < c.x1 + m && z > c.z0 - m && z < c.z1 + m);
   const open = (x, z) => {
     const out = Math.abs(x) > 64.5 || Math.abs(z) > 64.5;
+    if (out && onCulRoad(x, z, 2.6)) return false;   // the cul-de-sacs' streets + sidewalks
+    if (out && cul(x, z)) { for (const h of HOUSES) if (Math.abs(x - h.x) < 1.2 && Math.abs(z - (h.z + (h.face === "n" ? -1 : 1) * 5.25)) < 2) return false; for (const h of HOUSES) { const Y = yard(h); if (Math.abs(x - Y.gx) < Y.gw / 2 + 0.3 && (z - (Y.gz - Y.s * Y.gd / 2)) * Y.s > -0.3 && (z - Y.walk) * Y.s < 0) return false; } }
     if (out) return Math.abs(x) < 120 && Math.abs(z) < 120;
     if (ROADS.some((r) => Math.abs(x - r) < 5.4 || Math.abs(z - r) < 5.4)) return false;
     const lx = x - Math.round(x / 40) * 40, lz = z - Math.round(z / 40) * 40;

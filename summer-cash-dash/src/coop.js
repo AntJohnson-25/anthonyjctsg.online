@@ -154,7 +154,7 @@ export const hostingCousin = () => !!H.guest;
 G.netWallet = () => (H.guest ? H.guest.wallet : 0);
 
 export function inviteCousinPanel() {
-  const c = S.cousin, d = { nala: "Nala", elle: "Elle" }[c.id] || "your cousin";
+  const c = S.cousin, d = { nala: "Nala", elle: "Elle", jay: "Jay" }[c.id] || "your cousin";
   const p = panel({ title: "Play with my real cousin", icon: "📲", wide: true });
   if (!Net.enabled) {
     p.body.append(h("p", { class: "center" }, "Two-player works when the game is played online, at anthonyjctsg.online."));

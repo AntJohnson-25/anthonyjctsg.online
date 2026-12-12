@@ -33,6 +33,8 @@ for (const id of ["hoodie_m", "polo_m", "farmer_m"]) town(id + "_t", "m", 2.3);
 for (const h of HEROES) town(h.id + "_t", h.sex, h.h);
 // 2026-12-10 (user): the first Elle model (Meshy from the 1st photo, rigged in Mixamo) is a friend kid now: Zoe
 town("kid_f3_t", "f", 1.75);
+// 2026-12-12 (user): the 12- and 10-year-old from the Spot Kick soccer game (friends Mateo + Leo, econ.js FRIENDS)
+town("kid_m2_t", "m", 1.85); town("kid_m3_t", "m", 1.7);
 // 2026-12-10 (user): "no 2 of the same characters on the map at the same time": 15 more everyday grown-ups from the shared
 // library (Run It Up's packed bodies; QA'd front + texture for logos / club wear). Real heights x1.3 (this world's scale).
 for (const [id, sx, h] of [["patron_m1", "m", 1.83], ["patron_m2", "m", 1.8], ["courier_m", "m", 1.72], ["construction_m", "m", 1.82], ["elder_m", "m", 1.76],
@@ -47,7 +49,7 @@ const SHOP_ONLY = new Set(["auntie_f_t", "scrubs_f_t", "hoodie_m_t", "polo_m_t",
 export const ADULTS = Object.keys(TOWN).filter((id) => !/^(kid|teen|elder)_|^(nala|elle)_/.test(id) && !SHOP_ONLY.has(id));
 // (Nala is the user's own child: she is only ever the player, never a random kid walking round town)
 // (Nala and Elle are the user's family: only ever the player or the visiting cousin, never a random kid in town)
-export const YOUNG = HEROES.filter((h) => h.id !== "nala" && h.id !== "elle").map((h) => h.id + "_t");
+export const YOUNG = [...HEROES.filter((h) => h.id !== "nala" && h.id !== "elle").map((h) => h.id + "_t"), "kid_m2_t", "kid_m3_t"];
 // Load every townsfolk body one after another in the background (first the ones in `first`), calling onEach(id) as
 // each arrives so the stand-ins can be swapped for it. A failed one is skipped (its stand-ins stay).
 export async function loadTown(onEach, first = []) {
@@ -197,9 +199,12 @@ function sample(cl, t, out, w) {
     else { THREE.Quaternion.slerpFlat(QS, 0, tr.v, a, tr.v, b, u); THREE.Quaternion.slerpFlat(out, tr.i * 4, out, tr.i * 4, QS, 0, w); }
   }
 }
-function sampleMask(cl, t, out, mask) {
+function sampleMask(cl, t, out, mask, w = 1) {
   const F = frameOf(cl, t), a = F.a * 4, b = F.b * 4, u = F.u;
-  for (const tr of cl.q) if (mask.has(tr.i)) THREE.Quaternion.slerpFlat(out, tr.i * 4, tr.v, a, tr.v, b, u);
+  for (const tr of cl.q) if (mask.has(tr.i)) {
+    if (w >= 1) THREE.Quaternion.slerpFlat(out, tr.i * 4, tr.v, a, tr.v, b, u);
+    else { THREE.Quaternion.slerpFlat(QS, 0, tr.v, a, tr.v, b, u); THREE.Quaternion.slerpFlat(out, tr.i * 4, out, tr.i * 4, QS, 0, w); }
+  }
 }
 function hipsY(cl, t) {
   if (!cl.hp) return null;
@@ -240,6 +245,13 @@ export class Body {
   // 2026-12-09: a carry style that replaces idle/walk/run while it's set: { idle, walk, speed } (speed = the m/s the walk
   // clip's feet match), e.g. pushing the mower or carrying a box. null = back to normal.
   carry(style) { this.loco = style || null; }
+  // 2026-12-12 (user: "the family should all be seated at the table eating and drinking"): the arms only, once, over
+  // whatever the body is doing (sitting included): a bite, a sip. from/to = the part of the clip to use.
+  arms(key, rate = 1, from = 0, to) {
+    const cl = this.M.clips[key]; if (!cl) return 0;
+    this.armShot = { cl, t: from, rate, end: Math.min(cl.dur, to || cl.dur), from, w: 0 };
+    return (this.armShot.end - from) / rate;
+  }
   // a one-shot over whatever is playing; `to` cuts it short (seconds into the clip), e.g. the handshake's slow settle
   // o.from = start that far into the clip; o.flat = keep the hips at their rest height (the game moves the body)
   play(key, rate = 1, to, o = {}) {
@@ -278,6 +290,14 @@ export class Body {
       this.armT = ((this.armT || 0) + dt) % ac.dur;
       if (!M.armMask) M.armMask = new Set(Object.entries(M.BN).filter(([n]) => /Shoulder|Arm|Hand/.test(n)).map(([, i]) => i));
       sampleMask(ac, L.armsAt ?? this.armT, q, M.armMask);
+    }
+    const as = this.armShot;
+    if (as) {
+      as.t = Math.min(as.end, as.t + dt * as.rate);
+      if (!M.armMask) M.armMask = new Set(Object.entries(M.BN).filter(([n]) => /Shoulder|Arm|Hand/.test(n)).map(([, i]) => i));
+      const w = Math.max(0, Math.min(1, (as.t - as.from) / 0.35, (as.end - as.t) / 0.35));
+      sampleMask(as.cl, as.t, q, M.armMask, w);
+      if (as.t >= as.end) this.armShot = null;
     }
     let hy = hipsY(b.cl, b.t) ?? M.hipsRest[1];
     const s = this.shot;

@@ -82,7 +82,8 @@ function buy(it, items, houseId, redraw) {
   if (def(it).rare) { sticker("goldteddy"); confetti(50); toast("WOW! The Golden Teddy! It's worth a LOT! ✨", { icon: "🧸", say: true, key: "goldteddy" }); }
   else toast("Got the " + def(it).name + "! Now sell it for more. 💰", { icon: def(it).icon, say: true, key: "gotitem" });
   emit("progress", "bought");
-  if (houseId !== "flea" && items.every((q) => q.sold)) hostGone(houseId);
+  // (2026-12-12) the neighbour stays out front while they still owe you a job: they're the one who pays you
+  if (houseId !== "flea" && items.every((q) => q.sold) && !S.daily.jobs.some((jb) => jb.house === houseId && !jb.done)) hostGone(houseId);
   save(); G.refreshWorld(); redraw();
 }
 

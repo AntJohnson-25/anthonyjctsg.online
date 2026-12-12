@@ -4,6 +4,7 @@ import * as E from "./econ.js";
 import { S } from "./state.js";
 import { G } from "./ctx.js";
 import { visiting, visitGoal } from "./coop.js";
+import { whereAmI } from "./evening.js";
 
 const best = (it) => E.bestOffer(it, S.daily.market, S.day).shop;
 export const GOALS = [
@@ -22,7 +23,14 @@ export function currentGoal() {
   if (G.job && G.job.goal) return G.job.goal();
   if (visiting()) return visitGoal();   // playing as the cousin in their town (coop.js)
   if (G.evening) return { icon: "🏠", text: "Family time!", target: null };   // dinner, dance, play, bed (evening.js)
-  if (S.time >= 18.5) return { icon: "🌙", text: "It's getting late! Go home to bed", target: "home", late: true };
+  // 2026-12-12 (user): "when we are in the house already granny shouldn't be telling us to head home": the late card
+  // (and Grandma Lou's "late" line, main.js speaks g.late) is only for a kid who is out in the town
+  if (S.time >= 18.5) {
+    const w = whereAmI();
+    if (w === "in") return { icon: "🏠", text: "You're home! Dinner's at 7", target: null };
+    if (w === "yard") return { icon: "🍝", text: "Dinner's at 7! Stay close to the house", target: null };
+    return { icon: "🌙", text: "It's getting late! Go home to bed", target: "home", late: true };
+  }
   while (S.tutorial < GOALS.length && GOALS[S.tutorial].done()) S.tutorial++;
   if (S.tutorial >= GOALS.length) return null;
   const g = GOALS[S.tutorial];

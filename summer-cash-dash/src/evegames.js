@@ -22,7 +22,7 @@ export const LANES = [
   { icon: "➡️", col: "#2ecc71", keys: ["ArrowRight", "KeyD"] }
 ];
 export function rhythmGame(o = {}) {
-  const W = 520, H = 250, HIT = 205, LX = (i) => 65 + i * 130;
+  const W = 520, H = 170, HIT = 140, LX = (i) => 65 + i * 130;   // (2026-12-12: shorter, so the dancers show above it)
   const travel = young() ? 2.6 : teen() ? 1.5 : 1.9;            // seconds from the top to the line
   const beat = young() ? 0.95 : teen() ? 0.55 : 0.72;            // gap between arrows
   const count = young() ? 14 : 20;

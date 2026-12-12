@@ -11,7 +11,7 @@ import { Batch, GEO, vcMat } from "./batch.js";
 import { Input, initInput, pollInput } from "./input.js";
 import { S, on, save, startDay, clockText } from "./state.js";
 import { settings } from "./save.js";
-import { HOUSES, SPOTS, ROADS, START, TREEHOUSE, house, yard } from "./town.js";
+import { HOUSES, SPOTS, ROADS, START, TREEHOUSE, house, yard, cul as culArea } from "./town.js";
 import { h, btn, panel, toast, anyPanel, blocking, closeTop, closeAll } from "./ui.js";
 import { loadAudio, unlockAudio, Music, speak, sfx } from "./audio.js";
 import { Mini } from "./minigames.js";
@@ -26,6 +26,7 @@ import { findPath } from "./path.js";
 import { setQuality, setupRenderer, followSun, dropShadows } from "./look.js";
 import { makeVehicle, vehicleReady, initVehicleEnv } from "./vehicles.js";
 import { initStreets, loadStreets, updateStreets } from "./streets.js";
+import { navFrame } from "./nav.js";
 import { initHomeTrail, updateHomeTrail } from "./hometrail.js";
 import { initFieldJobs, updateFieldJobs, jobSpots, cancelFieldJob } from "./hustles/fieldjobs.js";
 import { initDreamPlay, updateDreamPlay, dreamSpots, syncDreamPlay, stopFun, openMyDreams } from "./dreamplay.js";
@@ -168,6 +169,14 @@ function exitCart() {
   collide(G.pos, 0.4);
   sfx.tap(); syncRides();
 }
+// dinner time in the cart: park it in your own driveway and hop out at the front path (evening.js)
+G.parkCartHome = () => {
+  if (!G.driving) return;
+  G.driving = false; G.vel = 0;
+  G.cart = visiting() ? cousinCart() : homeCart();
+  const d = homeDoorPos(); G.pos.x = d.x; G.pos.z = d.z;
+  sfx.tap(); syncRides();
+};
 function syncRides() {
   if (!player) return;
   if (!cartOwned()) G.driving = false;
@@ -244,7 +253,20 @@ G.setGuide = (id, auto) => {
 };
 // A route along the road grid (and round the square's buildings) so auto-walk never runs into a house.
 G.roadPath = (from, to) => roadPath(from, to);
+// 2026-12-12: to or from a cul-de-sac: down its street to the ring road, then the town's road grid
 function roadPath(from, to) {
+  const cf = culOf(from), ct = culOf(to);
+  if (!cf && !ct) return gridPath(from, to);
+  if (cf && ct && cf === ct) return [{ x: from.x, z: cf.z }, { x: to.x, z: cf.z }, { x: to.x, z: to.z }];
+  const mouth = (c) => ({ x: c.dir < 0 ? c.x1 + 2 : c.x0 - 2, z: c.z });
+  const pts = [];
+  if (cf) pts.push({ x: from.x, z: cf.z }, mouth(cf));
+  pts.push(...gridPath(cf ? mouth(cf) : from, ct ? mouth(ct) : to));
+  if (ct) pts.push({ x: to.x, z: ct.z }, { x: to.x, z: to.z });
+  return pts;
+}
+const culOf = (p) => { const a = culArea(p.x, p.z); return a && (Math.abs(p.x) > 61 || Math.abs(p.z) > 61) ? a.cul : null; };
+function gridPath(from, to) {
   const inSq = (p) => Math.abs(p.x) < 15 && Math.abs(p.z) < 15;
   const sqSide = (p) => (p.x < -1 ? -1 : 1);
   const snap = (p) => {
@@ -422,7 +444,7 @@ G.hud = () => {
   if (key !== lastGoalKey) {
     lastGoalKey = key;
     hud.goal.style.display = g ? "" : "none";
-    if (g) { hud.goalT.textContent = g.icon + " " + g.text; hud.goal.dataset.target = g.target || ""; if (g.late) speak(g.text, "late"); }
+    if (g) { hud.goalT.textContent = g.icon + " " + g.text; hud.goal.dataset.target = g.target || ""; if (g.late && !G.saidLate) { G.saidLate = true; speak(g.text, "late"); } }
   }
 };
 $("goal-show").addEventListener("click", () => { const t = hud.goal.dataset.target; if (t) G.setGuide(t, false); });
@@ -444,7 +466,7 @@ on("progress", () => G.hud());
 // ---------------------------------------------------------------- day flow
 let warnedLate = false;
 function onDayStart() {
-  warnedLate = false;
+  warnedLate = false; G.saidLate = false;
   ensureCousin();
   cousinDay();     // your cousin first, then the friends (nobody on the map twice: actors.js)
   hostNewDay();    // (your real cousin's screen follows: coop.js)
@@ -474,7 +496,8 @@ G.finishDay = (after) => { after && after(); finishDayNow(); };
 G.closeAllForEvening = () => {
   stopFun(); closeStand(); closeAll(); cancelFieldJob(); clearChores();
   if (G.tree) leaveTree();
-  if (G.driving) exitCart();
+  // (2026-12-12, user: "if we are in the golf cart headed home we should be allowed to guide the cart home and not be
+  // thrown out of the cart": the cart stays; evening.js lets you drive home and parks it in the driveway for you)
   if (G.swim) { G.swim = false; G.pose = null; G.poseKeep = false; }
 };
 function finishDayNow() {
@@ -575,7 +598,9 @@ function frame(now) {
   pollInput(dt);
   if (G.playing && S && S.daily) {
     solidFrame();   // everything solid this frame (solid.js)
-    const block = blocking() || Mini.active;
+    navFrame(performance.now());   // the smart-route grid follows the colliders (nav.js)
+    // (the dinner talk is a bar, not a panel, but it holds the scene like one: the kid stays in their chair)
+    const block = blocking() || Mini.active || (G.evening && G.evening.step === "dinner");
     if (!block) {
       // back / menu / shortcuts
       if (Input.take("menu") || Input.take("back")) SC.pauseMenu();
@@ -609,7 +634,7 @@ function frame(now) {
       if (G.pose && player.hold && player.holding !== G.pose && player.has && player.has(G.pose)) { player.holding = G.pose; player.hold(G.pose); }
       if (G.scenePlace) G.scenePlace(player);   // a scene that seats / lays the kid somewhere (evening.js)
       player.update(dt, 0);
-      if (blocking()) hud.act.style.display = "none";
+      if (blocking() || (G.evening && G.evening.step === "dinner")) hud.act.style.display = "none";   // (not during a mini-game, which may use it)
     }
     updateNpcs(dt);
     updateFriends(dt);
@@ -790,7 +815,11 @@ function updateCamera(dt) {
   if (inGarage) { const want = Yg.s > 0 ? 0 : Math.PI, d = Math.atan2(Math.sin(want - G.camYaw), Math.cos(want - G.camYaw)); G.camYaw += d * Math.min(1, dt * 2.5); }
   const dist = lerp(G.camDist + (G.zoom || 0), 6.2 + Math.max(-1.5, Math.min(2, (G.zoom || 0) * 0.4)), G.camK), p = Math.max(G.camPitch, 0.95 * G.camK);
   _t.set(G.pos.x, 1.4 + up, G.pos.z);
-  const cx = _t.x + Math.sin(G.camYaw) * Math.cos(p) * dist, cy = _t.y + Math.sin(p) * dist, cz = _t.z + Math.cos(G.camYaw) * Math.cos(p) * dist;
+  // a scene can point the camera somewhere else (evening.js: the dinner table, the dance ring)
+  const F = G.camFocus;
+  let dd = dist, pp = p;
+  if (F) { _t.set(F.x, F.y, F.z); dd = F.dist || dist; pp = F.pitch || p; }
+  const cx = _t.x + Math.sin(G.camYaw) * Math.cos(pp) * dd, cy = _t.y + Math.sin(pp) * dd, cz = _t.z + Math.cos(G.camYaw) * Math.cos(pp) * dd;
   const k = G.playing ? Math.min(1, dt * 8) : 1;
   camera.position.x = lerp(camera.position.x, cx, k); camera.position.y = lerp(camera.position.y, cy, k); camera.position.z = lerp(camera.position.z, cz, k);
   if (!G.playing) camera.position.set(Math.sin(G.camYaw) * 70, 45, Math.cos(G.camYaw) * 70 - 10);

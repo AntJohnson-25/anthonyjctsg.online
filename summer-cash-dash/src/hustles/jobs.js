@@ -39,7 +39,8 @@ export function openJob(houseId) {
   const pay = isGrandma ? Math.max(2, J.pay - 1) : J.pay;
   const client = { houseId, name: hs.name, actor: isGrandma ? npcs.grandma : npcs.hosts[houseId] };
   // shake on it, then get paid; after() = the field job's clean-up (the car drives off, the dog goes home)
-  const finish = (stars, after) => shakeHands(client.actor, () => {
+  // (the person at the door right now: the host can be re-made between taking the job and getting paid)
+  const finish = (stars, after) => shakeHands(isGrandma ? npcs.grandma : npcs.hosts[houseId] || client.actor, () => {
     if (after) after();
     // an odd-job crew with a friend (friends.js): a $3 team bonus, and the pay goes into the partners' split
     const crew = venture() && venture().kind === "jobs" ? 3 : 0;
@@ -48,7 +49,7 @@ export function openJob(houseId) {
     ventureMade("jobs", total);
     sticker("firstjob");
     if (isGrandma) S.daily.grandmaJobs++;
-    else { const jb = jobAt(houseId); if (jb) jb.done = true; hostGone(houseId); }
+    else { const jb = jobAt(houseId); if (jb) jb.done = true; const sale = S.daily.sales[houseId]; if (!sale || sale.every((q) => q.sold)) hostGone(houseId); }   // (still selling: they stay at the table)
     toast(`${hs.name}: "Thank you!" You earned $${total}` + (crew ? " (with the $3 team bonus!)" : ""), { icon: "💰", say: !crew, key: "jobdone" });
     emit("progress", "job");
     save(); G.refreshWorld();

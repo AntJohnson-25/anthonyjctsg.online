@@ -48,12 +48,17 @@ const pending = [];
 // o.unique: if every body is taken, return null (the caller does without, or frees one: npcs.js) instead of a twin.
 export const RESERVED = new Set(["cowboy_m2_t", "cowgirl_f_t", "biker_m_t", "chef_m_t", "accountant_f_t"]);   // npcs.js FLEA_BODY + the shopkeepers' (KEEPER_BODY)
 export const baseBody = (id) => (id ? String(id).replace(/_t$/, "") : id);
+const PEOPLE = new Set();   // every actor root made here (the check walks each one up to the scene)
+const inScene = (o, sc) => { for (let p = o; p; p = p.parent) if (p === sc) return true; return false; };
 export function bodiesInUse() {
   const s = new Set(), sc = G3.scene;
   // (hidden ones count too: your cousin before she arrives, the flea sellers on a weekday)
+  // (2026-12-12: and people inside a group, like Mom and Dad in the house, not just the scene's top level)
   if (sc) for (const c of sc.children) { const b = c.userData && c.userData.bodyId; if (b) s.add(baseBody(b)); }
+  if (sc) for (const r of PEOPLE) { if (!r.parent) { PEOPLE.delete(r); continue; } if (inScene(r, sc)) s.add(baseBody(r.userData.bodyId)); }   // (gone for good: forget them)
   return s;
 }
+export const peopleInScene = () => { const sc = G3.scene, out = []; if (sc) for (const r of PEOPLE) if (r.parent && inScene(r, sc)) out.push(r); return out; };
 export function freeBodies(kid) {
   const used = bodiesInUse(), ok = (b) => !used.has(baseBody(b)) && !RESERVED.has(b);
   const mine = (kid ? YOUNG : ADULTS).filter(ok);
@@ -70,8 +75,9 @@ export function makeActor(o = {}) {
   const M = bodyModel(id), def = heroDef(id);
   let a;
   if (M && def) a = makeHero(def, M);
-  else { a = makeToy(o); if (def) pending.push({ a, id }); }
+  else { a = makeToy({ ...o, sex: o.sex || (def && def.sex) }); if (def) pending.push({ a, id }); }
   a.root.userData.bodyId = id; a.root.userData.person = true;
+  PEOPLE.add(a.root);
   return a;
 }
 // A body has loaded: every stand-in waiting for it becomes the real thing, in place (same root, position, facing).
@@ -86,7 +92,8 @@ export function upgradeActors(id) {
 }
 function makeToy(o = {}) {
   const skin = o.skin ?? pick(SKINS), shirt = o.shirt ?? pick(SHIRTS), pants = o.pants ?? pick(PANTS), hair = o.hair ?? pick(HAIRS);
-  const style = o.style || pick(["short", "short", "long", "puffs"]);
+  // (2026-12-12: a stand-in for a Mr. never gets long hair, a Ms. never goes bald: it is who they are until the body lands)
+  const style = o.style && o.sex === "m" && (o.style === "long" || o.style === "puffs") ? "short" : o.style && o.sex === "f" && o.style === "bald" ? "long" : o.style || pick(o.sex === "m" ? ["short", "short", "bald"] : o.sex === "f" ? ["long", "puffs", "long"] : ["short", "short", "long", "puffs"]);
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);
   const s = o.scale || (o.kid ? 0.72 : 0.95);
@@ -180,8 +187,11 @@ function attachBody(a, def, M) {
   a.cheer = () => { if (!b.shot) b.play("victory", 1.6); };
   a.hold = (k, rate) => b.hold(k, rate);
   a.carry = (style) => b.carry(style);
+  a.arms = (k, rate, from, to) => b.arms(k, rate, from, to);
   a.play = (k, rate, to, o) => b.play(k, rate, to, o);
   a.has = (k) => !!M.clips[k];
+  // (2026-12-12: a body that lands mid-scene keeps the pose its stand-in was given: Dad stood up at the dinner table)
+  if (a.holding && M.clips[a.holding]) b.hold(a.holding);
   // a bone by its Mixamo name (no prefix), e.g. "LeftHand"; null if this body hasn't got it
   a.bone = (n) => { const i = M.BN[n]; return i === undefined ? null : b.bones[i]; };
 }

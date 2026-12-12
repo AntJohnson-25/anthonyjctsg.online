@@ -302,7 +302,10 @@ export function onlineBid(it, start, shop = 0) {
 // both chip in, and what the business makes is split the way you agreed (more chipped in = a bigger share).
 export const FRIENDS = [
   { id: "maya", name: "Maya", body: "kid_f_t", icon: "👧", likes: "lemonade" },
-  { id: "leo", name: "Leo", body: "kid_m_t", icon: "👦", likes: "cars" },
+  // 2026-12-12 (user): the two kids from the Spot Kick soccer game (shared library kid_m3 = 10, curly hair, yellow
+  // tee; kid_m2 = 12, red cap, green hoodie, keeper gloves). Leo was the player's kid_m body (a twin when you play him).
+  { id: "leo", name: "Leo", body: "kid_m3_t", icon: "👦", likes: "cars" },
+  { id: "mateo", name: "Mateo", body: "kid_m2_t", icon: "🧢", likes: "yard sales" },
   { id: "jada", name: "Jada", body: "teen_f_t", icon: "👩", likes: "videos" },
   { id: "marcus", name: "Marcus", body: "teen_m_t", icon: "🧑", likes: "yard sales" },
   { id: "zoe", name: "Zoe", body: "kid_f3_t", icon: "👧", likes: "videos" }   // 2026-12-10

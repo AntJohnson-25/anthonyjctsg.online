@@ -118,9 +118,15 @@ export function startDay() {
     for (let j = 0; j < n; j++) items.push(E.rollItem(day >= 3 ? 0.025 : 0));
     sales[houses[k]] = items;
   }
-  const jobTypes = Object.keys(E.JOBS);
+  // 2026-12-12 (user: "we need more tidy jobs"): six jobs a day now (eighteen houses), tidying the garage twice as
+  // likely as any other, and always at least one garage job, out in a cul-de-sac when one of those has a job
+  const jobTypes = [...Object.keys(E.JOBS), "garage"];
   const jobs = [];
-  for (let k = nSales; k < nSales + 4; k++) jobs.push({ house: houses[k], type: pick(jobTypes), done: false });
+  for (let k = nSales; k < Math.min(houses.length, nSales + 6); k++) jobs.push({ house: houses[k], type: pick(jobTypes), done: false });
+  if (!jobs.some((jb) => jb.type === "garage") && jobs.length) {
+    const far = jobs.find((jb) => +jb.house.slice(1) >= 11) || jobs[0];
+    far.type = "garage";
+  }
   const flea = [];
   if (weekend) for (let j = 0; j < 6; j++) { const it = E.rollItem(0.04); it.price = Math.max(1, Math.round(it.price * 0.9)); flea.push(it); }
   S.daily = { weather, market: E.rollMarket(), sales, jobs, trend: pick(E.TOPIC_IDS), flea, grandmaJobs: 0, icecream: false };

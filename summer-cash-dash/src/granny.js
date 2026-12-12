@@ -122,6 +122,7 @@ export const LINES = {
   // 2026-12-10 round 3: the cousin, the evening, sick days, chores, the pool, the weekly report
   arrive_nala: ["Well, look who's comin' up the street! Your mama and daddy brought your cousin Nala to stay the whole summer, sugar!"],
   arrive_elle: ["Well, look who's comin' up the street! Your mama and daddy brought your cousin Elle to stay the whole summer, sugar!"],
+  arrive_jay: ["Well, look who's comin' up the street! Your mama and daddy brought your cousin Jay to stay the whole summer, sugar!"],
   cousin_relax: ["Mm hmm. Your cousin wants to take it easy this summer, baby. You might be workin' on your own most days."],
   cousin_some: ["Your cousin'll help out here and there, sugar. When she does, y'all split it fair."],
   cousin_helper: ["Ooh, your cousin wants to help! Y'all are gonna make a fine team, baby."],

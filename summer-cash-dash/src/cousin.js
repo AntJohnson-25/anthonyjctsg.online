@@ -18,8 +18,8 @@ import { loadVehicle, makeVehicle, vehicleReady } from "./vehicles.js";
 import { house } from "./town.js";
 import { TH, startClimb, startDown, stepTree, clampInside } from "./treehouse.js";
 import { POOLW, POOLGATE, clampPool } from "./life.js";
-import { PARENTS, ELLE_READY } from "./bodies.js";
-import { placeActor } from "./home.js";
+import { PARENTS, ELLE_READY, HEROES } from "./bodies.js";
+import { placeActor, familyParents } from "./home.js";
 import { panel, h, btn, coin, toast, confetti } from "./ui.js";
 import { sfx, speak } from "./audio.js";
 import { addVehicles } from "./solid.js";
@@ -29,22 +29,36 @@ import { inviteCousinPanel, hostingCousin, driveRemote, askLoan, sendLedger, gue
 addVehicles((box) => { if (C && C.cartObj && C.cartObj.visible) box(C.cartObj.position.x, C.cartObj.position.z, C.cartObj.rotation.y, 2.6, 1.4, C.cartObj); });
 
 export const COUSINS = {
-  nala: { id: "nala", name: "Nala", icon: "👧", body: "nala_t", h: 1.7 },
+  nala: { id: "nala", name: "Nala", icon: "👧", body: "nala_t", h: 1.7, sex: "f" },
   // (Elle's own body lands once the user rigs her in Mixamo: until then a stand-in kid body)
-  elle: { id: "elle", name: "Elle", icon: "👧", body: "elle_t", stand: "kid_f_t", h: 1.7 }
+  elle: { id: "elle", name: "Elle", icon: "👧", body: "elle_t", stand: "kid_f_t", h: 1.7, sex: "f" },
+  // 2026-12-12 (user): "based on the gender of the selected character the cousin should be the same gender": a boy
+  // plays with his cousin Jay (the other boy body: the teen when you're the kid, the kid when you're the teen)
+  jay: { id: "jay", name: "Jay", icon: "👦", body: "teen_m_t", alt: "kid_m_t", h: 2.1, sex: "m" }
 };
+const heroSex = (hero) => (HEROES.find((x) => x.id === hero) || {}).sex || "f";
+// the cousin's pronouns, for every line about them
+export const they = (cap) => { const m = cousinDef() && cousinDef().sex === "m"; return cap ? (m ? "He" : "She") : (m ? "he" : "she"); };
+export const them = (cap) => { const m = cousinDef() && cousinDef().sex === "m"; return cap ? (m ? "Him" : "Her") : (m ? "him" : "her"); };
+export const their = () => (cousinDef() && cousinDef().sex === "m" ? "his" : "her");
 const MOODS = {
-  relax: { help: 0.15, icon: "😎", says: "Summer means CHILL. I'm on vacation!", sub: "She mostly wants to relax this summer." },
-  some: { help: 0.5, icon: "🤷", says: "I'll help sometimes... if it's fun!", sub: "She'll help here and there." },
-  helper: { help: 0.95, icon: "💪", says: "Let's make money together! I'm in!", sub: "She loves to help!" }
+  relax: { help: 0.15, icon: "😎", says: "Summer means CHILL. I'm on vacation!", sub: (P) => P + " mostly wants to relax this summer." },
+  some: { help: 0.5, icon: "🤷", says: "I'll help sometimes... if it's fun!", sub: (P) => P + "'ll help here and there." },
+  helper: { help: 0.95, icon: "💪", says: "Let's make money together! I'm in!", sub: (P) => P + " loves to help!" }
 };
 export const LOAN_RATE = 0.1;   // per week ("each week is a month"): $1 for every $10 owed, at least $1
 
 // Who visits: Nala <-> Elle; anyone else gets one of them at random (user: "random").
-export function cousinFor(hero) { return hero === "nala" ? "elle" : hero === "elle" ? "nala" : Math.random() < 0.5 ? "nala" : "elle"; }
+export function cousinFor(hero) { return heroSex(hero) === "m" ? "jay" : hero === "nala" ? "elle" : hero === "elle" ? "nala" : Math.random() < 0.5 ? "nala" : "elle"; }
 // Make sure this save has a cousin (older saves get one too).
 export function ensureCousin() {
-  if (S.cousin) { if (S.cousin.driver === "net" && !hostingCousin()) S.cousin.driver = "ai"; return S.cousin; }   // (a reload ends a visit)
+  if (S.cousin) {
+    if (S.cousin.driver === "net" && !hostingCousin()) S.cousin.driver = "ai";   // (a reload ends a visit)
+    // an older save with a girl cousin for a boy (or a boy for a girl): the right cousin comes instead, same deal
+    const want = cousinFor(S.hero);
+    if ((COUSINS[S.cousin.id] || {}).sex !== COUSINS[want].sex && !(S.cousin.id !== "jay" && want !== "jay")) { S.cousin.id = want; save(); }
+    return S.cousin;
+  }
   const r = Math.random();
   S.cousin = { id: cousinFor(S.hero), mood: r < 1 / 3 ? "relax" : r < 2 / 3 ? "some" : "helper", arrived: false, wallet: 40, loan: null, made: 0, driver: "ai" };
   save();
@@ -69,6 +83,7 @@ export function placeCousin() {
   if (C) { G.scene.remove(C.a.root); if (C.cartObj) G.scene.remove(C.cartObj); if (C.tripod) G.scene.remove(C.tripod); }
   // (Elle's own body is pending: until then a stand-in kid body nobody else on the map is wearing)
   let body = d.body;
+  if (d.alt && baseBody(body) === baseBody(S.hero)) body = d.alt;   // (Jay: never the body you're playing)
   if (d.id === "elle" && !ELLE_READY) {
     const used = bodiesInUse(); used.add(baseBody(S.hero || "kid_f"));
     body = ["kid_f_t", "teen_f_t", "kid_m_t", "teen_m_t"].find((b) => !used.has(baseBody(b))) || d.stand;
@@ -108,7 +123,7 @@ function cousinGoal(o) {
     if (G.stand) { const c = G.stand.counter; return { x: G.stand.x - 0.95, z: G.stand.z - c.dir * 0.05, face: { x: G.stand.x - 0.95, z: c.z + c.dir * 3 }, hold: "bartend" }; }
     if (G.job) {
       // a friend partner already took the far side: she takes the next one (partnerPlan keeps a per-helper memory in `me`)
-      const p = partnerPlan(G.job, o.me, o.f.name);
+      const p = partnerPlan(G.job, o.me, o.f.name, o.a);
       if (p && !p.beside) return p;
       if (p) return { x: G.pos.x - Math.cos(G.yaw) * 1.2, z: G.pos.z + Math.sin(G.yaw) * 1.2, face: null, carry: p.carry, side: true };
     }
@@ -370,13 +385,13 @@ export function talkCousin() {
   }[c.mood];
   const p = panel({ title: hostingCousin() ? `${d.name} (${guestName()})` : d.name, icon: d.icon, sayKey: "cousin" });
   p.body.append(h("p", { class: "say" }, lines[Math.floor(Math.random() * lines.length)]),
-    h("p", { class: "center" }, helping() ? "🤝 She's helping today: what you make together is split 50/50." : "😎 She's taking it easy today."),
+    h("p", { class: "center" }, helping() ? `🤝 ${they(true)}'s helping today: what you make together is split 50/50.` : `😎 ${they(true)}'s taking it easy today.`),
     h("p", { class: "center" }, `${d.name}'s money: `, coin(hostingCousin() ? G.netWallet() : c.wallet, true)));
   const row = h("div", { class: "row wrap" });
   const L = c.loan;
-  if (L) p.body.append(h("div", { class: "rtotal" }, "You owe her ", coin(L.owed, true), L.interest ? ` (incl. $${L.interest} interest)` : ""));
+  if (L) p.body.append(h("div", { class: "rtotal" }, "You owe " + them() + " ", coin(L.owed, true), L.interest ? ` (incl. $${L.interest} interest)` : ""));
   row.append(btn("Borrow money", () => { p.close(true); loanPanel(); }, { icon: "💵", cls: "go" }));
-  if (L) row.append(btn("Pay her back", () => { p.close(true); repayPanel(); }, { icon: "🤝" }));
+  if (L) row.append(btn("Pay " + them() + " back", () => { p.close(true); repayPanel(); }, { icon: "🤝" }));
   if (!helping()) row.append(btn("Please help me?", () => {
     p.close(true);
     const yes = Math.random() < (c.mood === "relax" ? 0.25 : 0.7);
@@ -439,6 +454,9 @@ export async function cousinArrives(done) {
   if (!C) placeCousin();
   const mk = (body) => { const a = makeActor({ body }); a.root.visible = false; G.scene.add(a.root); return a; };
   const mom = mk(PARENTS.mom), dad = mk(PARENTS.dad);
+  // (no twins: the Mom and Dad who live in the house step out of view while these two bring your cousin)
+  const HP = familyParents(), hidden = [HP.mom, HP.dad].filter((a) => a && a.root.visible !== false);
+  for (const a of hidden) a.root.visible = false;
   C.a.root.visible = false;
   const people = [
     { a: mom, off: -1.4, to: { x: hs.fx, z: hs.fz }, go: true },
@@ -463,7 +481,7 @@ export async function cousinArrives(done) {
       if (t > 0.6) {
         phase = "out"; t = 0;
         for (const q of people) { q.a.root.position.set(curb.x + along.x * q.off - nx * 1.4, 0, curb.z + along.z * q.off - nz * 1.4); q.a.root.visible = true; q.walking = true; }
-        say(`Your mama and daddy just brought your cousin ${d.name} to stay for the WHOLE summer, sugar! She can work with you, or... well, we'll see.`, "arrive_" + d.id, () => { phase = "meet"; t = 0; });
+        say(`Your mama and daddy just brought your cousin ${d.name} to stay for the WHOLE summer, sugar! ${they(true)} can work with you, or... well, we'll see.`, "arrive_" + d.id, () => { phase = "meet"; t = 0; });
       }
     }
     if (phase === "out" || phase === "meet") {
@@ -480,10 +498,10 @@ export async function cousinArrives(done) {
         phase = "done";
         const M = MOODS[c.mood];
         const p = panel({ title: "Meet your cousin " + d.name + "!", icon: d.icon, noClose: true, sayKey: "cousin_" + c.mood, wide: true });
-        p.body.append(h("div", { class: "bigicon" }, M.icon), h("p", { class: "say center" }, `"${M.says}"`), h("p", { class: "center" }, M.sub),
-          h("p", null, "🤝 When she works with you, you split the money ", h("b", null, "50/50"), "."),
-          h("p", null, "💵 Short on cash? She'll lend you some, but she charges ", h("b", null, "interest"), " every week."),
-          h("p", null, "👋 Tap her to talk. She follows you everywhere, even in her own golf cart!"),
+        p.body.append(h("div", { class: "bigicon" }, M.icon), h("p", { class: "say center" }, `"${M.says}"`), h("p", { class: "center" }, M.sub(they(true))),
+          h("p", null, `🤝 When ${they()} works with you, you split the money `, h("b", null, "50/50"), "."),
+          h("p", null, `💵 Short on cash? ${they(true)}'ll lend you some, but ${they()} charges `, h("b", null, "interest"), " every week."),
+          h("p", null, `👋 Tap ${them()} to talk. ${they(true)} follows you everywhere, even in ${their()} own golf cart!`),
           btn("Let's go!", () => { p.close(true); finish(); }, { icon: "☀️", cls: "go" }));
       }
     }
@@ -492,6 +510,7 @@ export async function cousinArrives(done) {
   const finish = () => {
     G.cutscene = null; G.lockCam = false; G.cutsceneSkip = null;
     G.scene.remove(car); G.scene.remove(mom.root); G.scene.remove(dad.root);
+    for (const a of hidden) a.root.visible = true;
     c.arrived = true; save();
     C.a.root.visible = true;
     done && done();

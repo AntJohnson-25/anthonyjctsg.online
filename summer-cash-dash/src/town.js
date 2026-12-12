@@ -7,8 +7,26 @@ export const BLOCK = 32;
 
 export const NEIGHBORS = {
   h1: "Mr. Patel", h2: "Ms. Rivera", h3: "The Nguyens", h4: "Mrs. Okafor", h5: "Mr. Brooks",
-  h6: "Ms. Kim", h7: "Mr. Haddad", h8: "Ms. Larsen", h9: "Mrs. Garcia", h10: "Grandpa Joe"
+  h6: "Ms. Kim", h7: "Mr. Haddad", h8: "Ms. Larsen", h9: "Mrs. Garcia", h10: "Grandpa Joe",
+  // 2026-12-12 the two cul-de-sacs (CULS below)
+  h11: "Mr. Alvarez", h12: "Ms. Chen", h13: "Mrs. Johnson", h14: "Mr. Romero",
+  h15: "Ms. Bailey", h16: "Mr. Singh", h17: "Mrs. Torres", h18: "Mr. Wilson"
 };
+// 2026-12-12 (user): "let's add more homes at the end of the streets, like a cul-de-sac, we need more tidy jobs."
+// Two dead-end streets off the ring road, past the edge of town: one west (off the road by your house), one east. Each
+// runs out from the ring road to a round turnaround (the bulb), with two houses on each side, garages and all.
+// z = the stub's centre line, x0..x1 = the straight part, dir = which way it runs out of town.
+export const CULS = [
+  { id: "west", name: "Maple Court", z: -40, x0: -100, x1: -64, dir: -1, bulb: { x: -104, z: -40, r: 9 } },
+  { id: "east", name: "Willow Court", z: 0, x0: 64, x1: 100, dir: 1, bulb: { x: 104, z: 0, r: 9 } }
+];
+// where you can walk out there: the street, the sidewalks, the front and back yards (it joins the ring road)
+export const CUL_AREAS = CULS.map((c) => ({ x0: Math.min(c.x0, c.bulb.x - 13) - 3, x1: Math.max(c.x1, c.bulb.x + 13) + 3, z0: c.z - 21, z1: c.z + 21, cul: c }));   // (3 m overlap with the town, no seam)
+export const OUTER = 120;                  // everything (the map, the route grids) fits inside +-OUTER
+export const cul = (x, z, m = 0) => CUL_AREAS.find((a) => x > a.x0 - m && x < a.x1 + m && z > a.z0 - m && z < a.z1 + m) || null;
+export const walkable = (x, z) => (Math.abs(x) <= EDGE && Math.abs(z) <= EDGE) || !!cul(x, z);
+// on a cul-de-sac's street (or its bulb)?
+export const onCulRoad = (x, z, pad = 0) => CULS.some((c) => (x >= Math.min(c.x0, c.x1) - pad && x <= Math.max(c.x0, c.x1) + pad && Math.abs(z - c.z) < 4 + pad) || Math.hypot(x - c.bulb.x, z - c.bulb.z) < c.bulb.r + pad);
 export const NEIGHBOR_IDS = Object.keys(NEIGHBORS);
 
 // Four house lots per residential block. face = which road the front door looks at.
@@ -29,7 +47,13 @@ export const HOUSES = [
   { id: "h7", ...E[0], wall: 0xfde2e4, roof: 0xd1495b },
   { id: "h8", ...E[1], wall: 0xe9f5db, roof: 0x588157 },
   { id: "h9", ...E[2], wall: 0xfff3b0, roof: 0xe09f3e },
-  { id: "h10", ...E[3], wall: 0xdee2ff, roof: 0x3a0ca3 }
+  { id: "h10", ...E[3], wall: 0xdee2ff, roof: 0x3a0ca3 },
+  // the cul-de-sacs: houses 13 m off the street's centre line (like the town's), fronts to the street; cx = the middle
+  // of each pair, so each garage sits between its house and the next-door one
+  ...CULS.flatMap((c, ci) => [76, 92].flatMap((ax, k) => [
+    { id: "h" + (11 + ci * 4 + k * 2), x: c.dir * ax, z: c.z - 13, face: "s", cx: c.dir * 84 },
+    { id: "h" + (12 + ci * 4 + k * 2), x: c.dir * ax, z: c.z + 13, face: "n", cx: c.dir * 84 }
+  ])).map((h, i) => ({ ...h, wall: [0xfde4cf, 0xd0f4de, 0xe4c1f9, 0xfcf6bd, 0xa9def9, 0xffcfd2, 0xcfbaf0, 0xb9fbc0][i], roof: [0xbc4749, 0x386641, 0x7209b7, 0xf77f00, 0x0081a7, 0xd62828, 0x5a189a, 0x2d6a4f][i] }))
 ].map((h) => ({ ...h, name: h.name || NEIGHBORS[h.id], ...front(h) }));
 
 // The spot on the front path where you talk to whoever lives there.
@@ -46,7 +70,7 @@ export const house = (id) => HOUSES.find((h) => h.id === id);
 // Front yard: house front at h.z + s*3.5, sidewalk from h.z + s*6.7. Back yard: h.z - s*3.5 to the block's middle.
 export function yard(h) {
   const s = h.face === "n" ? -1 : 1;
-  const cx = [-40, 0, 40].reduce((a, b) => (Math.abs(b - h.x) < Math.abs(a - h.x) ? b : a));
+  const cx = h.cx ?? [-40, 0, 40].reduce((a, b) => (Math.abs(b - h.x) < Math.abs(a - h.x) ? b : a));
   const dir = Math.sign(h.x - cx) || 1, hw = h.big ? 4.75 : 4;
   const gw = 2.6, gd = 5.4, gfz = h.z + s * 3.5;
   const gx = h.x - dir * (hw + gw / 2), gz = gfz - s * gd / 2;

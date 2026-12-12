@@ -107,6 +107,8 @@ export function cancelFieldJob() {
   const j = G.job; if (!j) return;
   G.job = null;
   if (j.top) j.top.visible = true;   // the garage roof comes back
+  // helpers put down their watering can / let go of their mower
+  for (const me of j.helpers || []) { dropCan(me); if (me.pushing && me.actor && me.actor.carry) me.actor.carry(null); me.pushing = ""; me.go = false; }
   for (const o of j.parts) if (o.parent) o.parent.remove(o);
   for (const c of j.collider ? [j.collider, ...j.cols] : j.cols) { const i = world.colliders.indexOf(c); if (i >= 0) world.colliders.splice(i, 1); }
   if (j.hose && j.hose.geometry) j.hose.geometry.dispose();
@@ -215,12 +217,19 @@ function wipe(j, side, who) {
 // the job you're on and what they do there; friends.js walks them over and runs it. me = the partner's own scratch
 // state. Returns null to just follow the kid.
 //   car wash: takes a dirty side away from you and really scrubs it (a wipe every ~2.4 s, same as one of your taps)
-//   water the roses: kneels at a bush away from you, pulling weeds
-//   tidy the garage: carries a box alongside you
-//   dog walk, mow: walks beside you
-export function partnerPlan(j, me, name) {
+//   2026-12-12 (user: "when we do work with our cousin and/or a friend they should be assisting us, if we are mowing they
+//   should be mowing, this applies for all jobs"):
+//   mow: pushes their own mower down a row you aren't on (it really cuts the grass)
+//   water the roses: a watering can, at a bush away from you (it really waters it)
+//   tidy the garage: picks things up off the floor and puts them on the shelf
+//   dog walk: walks beside you
+// actor = the helper's body (their mower and their can go with it).
+export function partnerPlan(j, me, name, actor) {
   if (!j || j.state === "loading" || j.state === "paying") return null;
+  if (me.job !== j) { dropCan(me); me.job = j; me.mower = null; me.row = null; me.rose = null; me.side = null; me.it = null; me.carry = null; }
+  me.actor = actor || me.actor; me.name = name;
   const far = (p) => Math.hypot(p.x - G.pos.x, p.z - G.pos.z);
+  const dt = frameDt;   // (the last frame's time step: updateFieldJobs)
   if (j.type === "carwash" && j.sides && j.state === "wash") {
     const dirty = j.sides.filter((q) => q.dirt > 0);
     if (!dirty.length) return null;
@@ -237,12 +246,105 @@ export function partnerPlan(j, me, name) {
     return { x: side.x, z: side.z, face: { x: j.cx, z: j.cz }, hold: "bartend",
       work: (dt) => { me.t = (me.t || 0) + dt; if (me.t > 2.4) { me.t = 0; wipe(j, side, name); } } };
   }
-  if (j.type === "water" && j.roses) {
-    if (!me.rose || far({ x: me.rose.sx, z: me.rose.sz }) < 1.3) me.rose = j.roses.slice().sort((a, b) => far({ x: b.sx, z: b.sz }) - far({ x: a.sx, z: a.sz }))[0];
-    return { x: me.rose.sx, z: me.rose.sz, face: { x: me.rose.x, z: me.rose.z }, hold: "kneel" };
+  if (j.type === "mow" && j.rows && (j.state === "getmower" || j.state === "mow")) return mowPlan(j, me, dt);
+  if (j.type === "water" && j.roses && (j.state === "gethose" || j.state === "water")) {
+    dropCan(me, true);
+    const thirsty = j.roses.filter((q) => q.w < 1);
+    if (!thirsty.length) { dropCan(me); return { beside: true }; }
+    const taken = (q) => (j.helpers || []).some((m) => m !== me && m.rose === q);
+    if (!me.rose || me.rose.w >= 1 || taken(me.rose) || (far({ x: me.rose.sx, z: me.rose.sz }) < 1.3 && thirsty.length > 1)) {
+      const mine = thirsty.filter((q) => !taken(q));
+      me.rose = (mine.length ? mine : thirsty).slice().sort((a, b) => far({ x: b.sx, z: b.sz }) - far({ x: a.sx, z: a.sz }))[0]; me.t = 0;
+    }
+    helper(j, me);
+    const R = me.rose;
+    // (on the other side of the bush from the kid's glowing spot, so the two of them aren't on one spot)
+    const ox = R.x + (R.x - R.sx) * 0.95, oz = R.z + (R.z - R.sz) * 0.95;
+    return { x: ox, z: oz, face: { x: R.x, z: R.z },
+      work: () => { me.t = (me.t || 0) + dt; if (me.t > 2.6) { me.t = 0; const a = me.actor; const from = new THREE.Vector3(a ? a.root.position.x + Math.sin(a.root.rotation.y) * 0.45 : ox, 0.9, a ? a.root.position.z + Math.cos(a.root.rotation.y) * 0.45 : oz); waterAdd(j, R, from, name); } } };
   }
-  if (j.type === "garage") return { carry: true, beside: true };
+  dropCan(me);
+  if (j.type === "garage" && j.items && j.state === "tidy") return garagePlan(j, me, dt);
   return { beside: true };
+}
+function helper(j, me) { j.helpers = j.helpers || []; if (!j.helpers.includes(me)) j.helpers.push(me); }
+// a green watering can in the helper's right hand side (on their body, so it goes where they go)
+function dropCan(me, want) {
+  if (want) {
+    if (me.can || !me.actor) return;
+    const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x2a9d8f, roughness: 0.5 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.26, 14), m); g.add(body);
+    const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.34, 8), m); sp.position.set(0, 0.06, 0.2); sp.rotation.x = 1.0; g.add(sp);
+    const hd = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.015, 6, 12, Math.PI), m); hd.position.y = 0.13; g.add(hd);
+    const s = (me.actor.height || 1.8) / 1.8; g.scale.setScalar(s);
+    g.position.set(0.28 * s, 0.62 * s, 0.22 * s);
+    me.actor.root.add(g); me.can = g;
+  } else if (me.can) { if (me.can.parent) me.can.parent.remove(me.can); me.can = null; }
+}
+// mowing alongside you: their own mower, down a row you aren't on, end to end, then the next row
+function mowPlan(j, me, dt) {
+  helper(j, me);
+  const Y = j.Ylawn;
+  if (!me.mower) {
+    const a = me.actor;
+    me.mower = prop(j, "mower", a ? a.root.position.x : j.park.x, a ? a.root.position.z : j.park.z, 0);
+    me.mower.visible = false;
+  }
+  const kidRow = j.rows.reduce((b, r) => (Math.abs(r.z - G.pos.z) < Math.abs(b.z - G.pos.z) ? r : b), j.rows[0]);
+  const open = j.rows.filter((r) => !r.done && !(j.helpers.some((m) => m !== me && m.row === r)));
+  if (!me.row || me.row.done || me.x === undefined || (me.row === kidRow && open.some((r) => r !== kidRow) && j.state === "mow")) {
+    const rank = (r) => (r.helperDone ? 100 : 0) - Math.abs(r.z - G.pos.z);   // rows they haven't pushed yet first, far from you
+    const pick = open.filter((r) => r !== kidRow).sort((a, b) => rank(a) - rank(b))[0] || open[0];
+    if (!pick) { me.row = null; return { beside: true }; }
+    me.row = pick;
+    // start at whichever end of the row is nearer
+    const a = me.actor, ax = a ? a.root.position.x : pick.sx;
+    me.from = Math.abs(ax - pick.sx) < Math.abs(ax - pick.ex) ? pick.sx : pick.ex; me.to = me.from === pick.sx ? pick.ex : pick.sx;
+    me.x = me.from; me.go = false;
+  }
+  const r = me.row, dir = Math.sign(me.to - me.from) || 1;
+  // once they're at their spot they push steadily down the row (the spot runs ahead of them at a walking pace, so
+  // they keep walking rather than stop-start)
+  const a = me.actor, d = a ? Math.hypot(a.root.position.x - me.x, a.root.position.z - r.z) : 0;
+  if (d < 0.75) {
+    me.go = true;
+    me.x += dir * 1.25 * dt;
+    if ((me.x - me.to) * dir >= 0) { r.helperDone = true; const x = me.to; me.x = undefined; return { x, z: r.z, face: { x: x + dir * 3, z: r.z }, push: true }; }
+  }
+  return { x: me.x, z: r.z, face: { x: me.x + dir * 3, z: r.z }, push: true };
+}
+// tidying with you: pick something up off the floor, carry it to the shelf, put it up
+function garagePlan(j, me, dt) {
+  helper(j, me);
+  const a = me.actor, at = (x, z) => (a ? Math.hypot(a.root.position.x - x, a.root.position.z - z) : 0);
+  // (close enough counts: a box can sit against the garage wall where nobody can stand exactly on it)
+  if (me.carry) {
+    const sl = j.slots.find((q) => !q.used);
+    if (!sl) { me.carry = null; return { beside: true }; }
+    const sp = { x: j.shelfFront.x + 0.6, z: j.shelfFront.z };
+    if (at(sp.x, sp.z) < 1.1) { me.t = (me.t || 0) + dt; if (me.t > 0.5) { me.t = 0; putUp(j, me.carry, sl, me.name || ""); me.carry = null; } }
+    return { x: sp.x, z: sp.z, face: { x: sp.x, z: sl.z }, carry: true };
+  }
+  const floor = j.items.filter((q) => q.state === "floor" && q !== j.carrying && !j.helpers.some((m) => m !== me && m.it === q));
+  if (!me.it || me.it.state !== "floor") me.it = floor.sort((p, q) => Math.hypot(q.x - G.pos.x, q.z - G.pos.z) - Math.hypot(p.x - G.pos.x, p.z - G.pos.z))[0] || null;
+  if (!me.it) return { beside: true };
+  const it = me.it;
+  if (at(it.x, it.z) < 1.1) {
+    me.t = (me.t || 0) + dt;
+    if (me.t > 0.6) { me.t = 0; it.state = "held"; it.by = me; it.r.visible = false; me.carry = it; me.it = null; sfx.tap(); }
+  }
+  return { x: it.x + 0.45, z: it.z, face: { x: it.x, z: it.z } };
+}
+// one thing onto the shelf (by the kid or a helper); the last one finishes the job
+function putUp(j, it, sl, who) {
+  sl.used = true; it.state = "shelf"; it.by = null;
+  it.g.position.set(sl.x, sl.y, sl.z); it.g.rotation.y = 0;
+  sfx.coin(); pop("✨ " + it.icon + " put away" + (who ? " by " + who : "") + "!", "gain");
+  if (j.items.every((q) => q.state === "shelf")) {
+    j.state = "clean"; j.stars = j.t < 50 ? 3 : j.t < 85 ? 2 : 1; sfx.yay();
+    if (j.carrying) j.carrying = null;
+    toast(`The garage is spotless! Go tell ${j.client.name}.`, { icon: "✨" });
+  }
 }
 
 // ---------------------------------------------------------------- dog walk
@@ -354,7 +456,7 @@ async function mowLawn(j) {
   const mesh = new THREE.InstancedMesh(tuftGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), cells.length);
   cells.forEach((c, i) => setTuft(mesh, i, c));
   scene.add(mesh); j.parts.push(mesh);
-  j.cells = cells; j.grass = mesh; j.left = cells.length;
+  j.cells = cells; j.grass = mesh; j.left = cells.length; j.Ylawn = Y;
   // three rows, each with a glowing start spot on the outer side; tap -> push the mower down to the other end
   const sx = Y.dir > 0 ? x1 : x0, ex = Y.dir > 0 ? x0 : x1;
   j.rows = [0, 1, 2].map((r) => {
@@ -420,19 +522,35 @@ function mowerAt(j) {
   const mx = hx - (g.x * c + g.z * s), mz = hz - (-g.x * s + g.z * c);
   return { mx, mz, x: mx, z: mz };
 }
+function cutAt(j, x, z, dt, who) {
+  let cut = 0;
+  j.cells.forEach((c, i) => {
+    if (!c.cut && Math.hypot(c.x - x, c.z - z) < 0.55) { c.cut = true; setTuft(j.grass, i, c); cut++; }
+  });
+  if (cut) {
+    j.grass.instanceMatrix.needsUpdate = true; j.left -= cut;
+    who.clipT = (who.clipT || 0) - dt; if (who.clipT <= 0) { who.clipT = 0.12; clippings(x, z); }
+  }
+}
+// helpers' mowers (partnerPlan mowPlan): in their hands, a step ahead, cutting as they go
+function updateHelperMowers(j, dt) {
+  for (const me of j.helpers || []) {
+    if (!me.mower) continue;
+    const a = me.actor, on = !!(a && me.go && me.row && (j.state === "mow" || j.state === "getmower") && a.root.visible !== false);
+    if (a && me.go && me.row) {
+      const ry = a.root.rotation.y, mx = a.root.position.x + Math.sin(ry) * 0.95, mz = a.root.position.z + Math.cos(ry) * 0.95;
+      me.mower.visible = true; me.mower.position.set(mx, 0, mz); me.mower.rotation.y = ry;
+      if (on) cutAt(j, mx, mz, dt, me);
+    }
+    if (a && a.carry && (on ? "push" : "") !== (me.pushing || "")) { me.pushing = on ? "push" : ""; a.carry(on ? { arms: "push", armsAt: 0 } : null); }
+  }
+}
 function updateMower(j, dt) {
   if (j.state !== "mow" && j.state !== "park") return;
   const f = mowerAt(j);
   j.mower.position.set(f.mx, 0, f.mz); j.mower.rotation.y = G.yaw;
   if (j.state !== "mow") return;
-  let cut = 0;
-  j.cells.forEach((c, i) => {
-    if (!c.cut && Math.hypot(c.x - f.x, c.z - f.z) < 0.55) { c.cut = true; setTuft(j.grass, i, c); cut++; }
-  });
-  if (cut) {
-    j.grass.instanceMatrix.needsUpdate = true; j.left -= cut;
-    j.clipT = (j.clipT || 0) - dt; if (j.clipT <= 0) { j.clipT = 0.12; clippings(f.x, f.z); }
-  }
+  if (G.player && j.mower) cutAt(j, f.x, f.z, dt, j);
   for (const r of j.rows) if (!r.done) {
     const mine = j.cells.filter((c) => Math.abs(c.z - r.z) < (Math.abs(j.rows[1].z - j.rows[0].z) / 2));
     if (mine.filter((c) => !c.cut).length <= mine.length * 0.06) { r.done = true; r.r.visible = false; sfx.coin(); pop("✨ Row mowed!", "gain"); }
@@ -441,6 +559,7 @@ function updateMower(j, dt) {
     for (const c of j.cells) c.cut = true;
     j.cells.forEach((c, i) => setTuft(j.grass, i, c)); j.grass.instanceMatrix.needsUpdate = true; j.left = 0;
     j.state = "park"; j.stars = j.t < 45 ? 3 : j.t < 80 ? 2 : 1; G.auto = null;
+    for (const me of j.helpers || []) { me.go = false; me.row = null; }
     j.grab.visible = true; sfx.yay();
     toast("The lawn looks great! Park the mower back at its spot.", { icon: "🌱" });
   }
@@ -514,13 +633,24 @@ function waterRose(j, R) {
   G.yaw = Math.atan2(R.x - G.pos.x, R.z - G.pos.z);
   const from = handPos().clone(); from.y = Math.max(0.8, from.y);
   spray(from, new THREE.Vector3(R.x, 0.75, R.z));
+  waterAdd(j, R, null);
+}
+// one splash on a bush, from the kid's hose or a helper's watering can (from = where the water comes from)
+function waterAdd(j, R, from, who) {
+  if (R.w >= 1) return;
+  if (from) spray(from, new THREE.Vector3(R.x, 0.75, R.z));
   sfx.tap();
   R.w = Math.min(1, R.w + 0.25);
   setTimeout(() => { if (G.job === j) droop(R); }, 500);
   if (R.w >= 1) {
     R.r.visible = false;
-    setTimeout(() => { if (G.job === j) { sfx.coin(); pop("🌹 Roses perked up!", "gain"); } }, 500);
-    if (j.roses.every((q) => q.w >= 1)) { j.state = "stow"; j.stars = j.t < 35 ? 3 : j.t < 60 ? 2 : 1; j.grab.visible = true; toast("Beautiful! Now put the hose back on the reel.", { icon: "🌹" }); }
+    setTimeout(() => { if (G.job === j) { sfx.coin(); pop("🌹 " + (who ? who + " perked up the roses!" : "Roses perked up!"), "gain"); } }, 500);
+    if (j.roses.every((q) => q.w >= 1)) {
+      // (the kid still has the hose out: put it back; never took it: the helpers did it all, done)
+      if (j.state === "water") { j.state = "stow"; j.grab.visible = true; toast("Beautiful! Now put the hose back on the reel.", { icon: "🌹" }); }
+      else { j.state = "clean"; j.grab.visible = false; toast(`All watered! Go tell ${j.client.name}.`, { icon: "✨" }); }
+      j.stars = j.t < 35 ? 3 : j.t < 60 ? 2 : 1;
+    }
   }
 }
 function updateHose(j) {
@@ -559,6 +689,7 @@ async function tidyGarage(j) {
   j.slots = [];
   for (const lv of [0.06, 0.38, 0.69]) for (const dx of [-0.45, 0.45]) j.slots.push({ x: Y.gx + dx, y: top * lv + 0.02, z: shz, used: false });
   j.put = spot(j, Y.gx, shz + s * 1.0);
+  j.shelfFront = { x: Y.gx, z: shz + s * 1.0 };
   j.put.visible = false;
   // the mess: four boxes, a ball and a toolbox on the garage floor and the driveway
   const mk = [];
@@ -601,19 +732,19 @@ function putAway(j) {
   if (P && P.carry) P.carry(null);
   if (P && P.play) P.play("lifting", 4, 5.5);
   G.lock = 1.3;
-  sl.used = true; it.state = "shelf"; j.carrying = null; j.put.visible = false;
+  sl.used = true; it.state = "placing"; j.carrying = null; j.put.visible = false;
   setTimeout(() => {
     if (G.job !== j) return;
-    it.g.position.set(sl.x, sl.y, sl.z); it.g.rotation.y = 0;
-    sfx.coin(); pop("✨ " + it.icon + " put away!", "gain");
     for (const q of j.items) if (q.state === "floor") q.r.visible = true;
-    if (j.items.every((q) => q.state === "shelf")) {
-      j.state = "clean"; j.stars = j.t < 50 ? 3 : j.t < 85 ? 2 : 1; sfx.yay();
-      toast(`The garage is spotless! Go tell ${j.client.name}.`, { icon: "✨" });
-    }
+    putUp(j, it, sl, "");
   }, 1100);
 }
 function updateCarry(j) {
+  // what the helpers are carrying: in front of them, at their hands
+  for (const q of j.items) if (q.state === "held" && q.by && q.by.actor) {
+    const a = q.by.actor.root, ry = a.rotation.y;
+    q.g.position.set(a.position.x + Math.sin(ry) * 0.42, 0.72, a.position.z + Math.cos(ry) * 0.42); q.g.rotation.y = ry;
+  }
   const it = j.carrying; if (!it || it.state !== "held") return;
   if (G.lock > 0.35) return;   // still bending down for it
   const f = fwd(0.42);
@@ -621,7 +752,9 @@ function updateCarry(j) {
 }
 
 // ---------------------------------------------------------------- each frame + what you can tap
+let frameDt = 1 / 30;
 export function updateFieldJobs(dt) {
+  frameDt = Math.min(0.1, dt || 0);
   for (let i = bubbles.length - 1; i >= 0; i--) {
     const b = bubbles[i]; b.t -= dt; b.s.position.y += b.vy * dt; b.s.material.opacity = Math.min(1, b.t * 2);
     if (b.t <= 0) { scene.remove(b.s); b.s.material.dispose(); bubbles.splice(i, 1); }
@@ -639,7 +772,7 @@ export function updateFieldJobs(dt) {
   const k = 0.6 + Math.sin(performance.now() / 250) * 0.25;
   if (j.sides) for (const q of j.sides) q.r.material.opacity = k;
   for (const r of j.rings) r.material.opacity = k;
-  if (j.mower) updateMower(j, dt);
+  if (j.mower) { updateHelperMowers(j, dt); updateMower(j, dt); }
   if (j.reel) updateHose(j);
   if (j.items) updateCarry(j);
   if (j.dog) {
