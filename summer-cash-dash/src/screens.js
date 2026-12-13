@@ -110,7 +110,10 @@ export function buyDream() {
   const got = S.dream; S.dream = null; save();
   G.refreshWorld();
   const p = panel({ title: "You got " + d.name + "!", icon: d.icon, noClose: true, sayKey: "gotdream", sayText: `Hooray! You saved up and got ${d.name}! ${d.perk}` });
+  // 2026-12-12 (user): got it early? The summer keeps going: explore, earn and save for the next dream till day 30
+  const left = E.SUMMER_DAYS - S.day;
   p.body.append(h("div", { class: "bigicon" }, d.icon), h("p", { class: "big center" }, "You saved up for it! 🎉"), h("p", { class: "center" }, d.perk),
+    left > 0 ? h("p", { class: "center" }, "And there are still ", h("b", null, left + " days"), " of summer left to explore, earn and save for your next dream!") : "",
     // 2026-12-12 (user): "we should have the option to enjoy it": play with it now (pick the next dream first)
     h("div", { class: "row" },
       btn("Try it now!", () => { p.close(true); pickDream(false, () => G.enjoyDream && G.enjoyDream(got)); }, { icon: "▶️", cls: "go" }),

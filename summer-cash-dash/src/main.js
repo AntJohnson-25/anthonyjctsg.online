@@ -18,7 +18,7 @@ import { loadAudio, unlockAudio, Music, speak, sfx } from "./audio.js";
 import { Mini } from "./minigames.js";
 import { currentGoal } from "./goals.js";
 import { openJob, jobAt, grandmaJob } from "./hustles/jobs.js";
-import { openMarket, openStandSpot, updateStand, closeStand } from "./hustles/lemonade.js";
+import { openMarket, openStandSpot, updateStand, closeStand, cocoaDay, standWord } from "./hustles/lemonade.js";
 import { openSale, openShop, openBackpack } from "./hustles/yardsale.js";
 import { openShineCam, film } from "./hustles/influencer.js";
 import * as SC from "./screens.js";
@@ -156,8 +156,33 @@ G.cousinCart = cousinCart; G.homeCart = homeCart;   // (boot check)
 // 2026-12-09 (user): every kid has a golf cart from day 1; the "kart" dream now makes it a turbo cart (faster)
 function cartOwned() { return true; }
 const turboCart = () => S.dreamsOwned.includes("kart");
+// 2026-12-12 (user: "when i purchased the summer goal bike, i wasnt able to get off of it and walk and run"): the bike
+// works like the cart now. Ride it, stop and tap 🚶 to get off (it stays parked right there), walk up and tap 🚲 to ride
+// again. It starts out parked on the front path at home; getting in the cart parks it where you were.
+const bikeOwned = () => S.dreamsOwned.includes("bike");
+function homeBike() {
+  const d = homeDoorPos(), c = homeCart();
+  const p = { x: d.x + (c.x - d.x) * 0.5, z: d.z + (c.z - d.z) * 0.5, yaw: c.yaw };
+  collide(p, 0.5); return p;
+}
+function hopOnBike() {
+  if (!bikeOwned() || G.driving || G.biking) return;
+  if (G.bike && Math.hypot(G.bike.x - G.pos.x, G.bike.z - G.pos.z) < 3) { G.pos.x = G.bike.x; G.pos.z = G.bike.z; G.yaw = G.bike.yaw; }
+  G.biking = true; G.bike = null; G.auto = null;
+  sfx.tap(); syncRides();
+  toast("Ride! Stop and tap 🚶 to get off and walk.", { icon: "🚲" });
+}
+function getOffBike() {
+  if (!G.biking) return;
+  G.biking = false; G.bike = { x: G.pos.x, z: G.pos.z, yaw: G.yaw };
+  G.pos.x += Math.cos(G.yaw) * 0.85; G.pos.z -= Math.sin(G.yaw) * 0.85;   // step off to the side
+  collide(G.pos, 0.4);
+  sfx.tap(); syncRides();
+}
+G.hopOnBike = hopOnBike; G.getOffBike = getOffBike;
 function enterCart() {
   if (!G.cart) return;
+  if (G.biking) { G.biking = false; G.bike = { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; }   // the bike stays parked here
   G.driving = true; G.vel = 0;
   G.pos.x = G.cart.x; G.pos.z = G.cart.z; G.yaw = G.cart.yaw; G.auto = null;
   sfx.tap(); syncRides();
@@ -188,8 +213,18 @@ function syncRides() {
     // tell them once they're out in the town (the title screen may still be up)
     const hint = setInterval(() => { if (G.playing && !anyPanel()) { clearInterval(hint); if (!G.driving) toast("Your golf cart is parked in the driveway! Walk up and tap 🛺 to drive.", { icon: "🛺" }); } }, 4000);
   }
-  const kart = cartOwned() && !!G.driving, bike = !kart && S.dreamsOwned.includes("bike") && !G.tree && !G.home && !G.inStore;   // no bike up a ladder or indoors
-  rides.kart.visible = cartOwned(); rides.bike.visible = bike;
+  if (!bikeOwned()) { G.biking = false; G.bike = null; }
+  else if (!G.biking && !G.bike) G.bike = homeBike();
+  const kart = cartOwned() && !!G.driving, bike = !kart && !!G.biking && !G.tree && !G.home && !G.inStore;   // no bike up a ladder or indoors
+  rides.kart.visible = cartOwned();
+  // parked: the bike stands in the town where you left it; riding: under the kid
+  if (bikeOwned() && !G.biking && G.bike) {
+    if (rides.bike.parent !== scene) scene.add(rides.bike);
+    rides.bike.visible = true; rides.bike.position.set(G.bike.x, 0, G.bike.z); rides.bike.rotation.y = G.bike.yaw;
+  } else {
+    if (rides.bike.parent !== player.root) { player.root.add(rides.bike); rides.bike.rotation.y = 0; rides.bike.position.x = rides.bike.position.z = 0; }
+    rides.bike.visible = bike;
+  }
   // parked: the cart lives in the scene (and blocks the way); driving: under the kid
   if (!world.colliders.includes(CART_COL)) world.colliders.push(CART_COL);
   CART_COL.off = !cartOwned() || !!G.driving;
@@ -207,9 +242,9 @@ function syncRides() {
   const lift = hero ? (kart ? Math.max(0, 0.86 - 0.3 * (player.height || 1.8)) : bike ? 0.35 : 0) : kart ? 0.3 : bike ? 0.35 : 0;
   player.root.userData.lift = lift;
   if (rides.kart.parent === player.root) rides.kart.position.y = -lift;
-  rides.bike.position.y = -lift;
+  if (rides.bike.parent === player.root) rides.bike.position.y = -lift;
 }
-const speedNow = () => (G.swim ? 2.2 : (G.driving ? (turboCart() ? 9.2 : 6.8) : S.dreamsOwned.includes("bike") ? 6.8 : 4.6) * (G.boost > 0 ? 1.35 : 1)) * sickSpeed();
+const speedNow = () => (G.swim ? 2.2 : (G.driving ? (turboCart() ? 9.2 : 6.8) : G.biking && !G.home && !G.inStore ? 6.8 : 4.6) * (G.boost > 0 ? 1.35 : 1)) * sickSpeed();
 
 // ---------------------------------------------------------------- guide arrow + beacon
 const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 12).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffbe0b }));
@@ -342,7 +377,15 @@ G.refreshWorld = () => {
   M.treehouse.visible = S.dreamsOwned.includes("treehouse") && !G.tree;
   setPuppy(S.dreamsOwned.includes("puppy"));
   syncDreamPlay();
-  for (const k in SPOTS) if (SPOTS[k].stand) M[k].visible = !G.stand;
+  // rainy days: the stand markers turn to ☕ (hot cocoa stands)
+  const sIcon = cocoaDay() ? "☕" : "🍋";
+  for (const k in SPOTS) if (SPOTS[k].stand) {
+    if ((M[k].userData.icon || "🍋") !== sIcon) {
+      const old = M[k]; world.scene.remove(old); if (old.material) { old.material.map && old.material.map.dispose(); old.material.dispose(); }
+      marker(k, sIcon, SPOTS[k].x, 3.2, SPOTS[k].z, RING.stand).scale.set(1.25, 1.25, 1); world.markers[k].userData.icon = sIcon;
+    }
+    M[k].visible = !G.stand;
+  }
   syncRides();
   G.hud();
 };
@@ -361,6 +404,7 @@ function interactables() {
     if (S.dreamsOwned.includes("treehouse") && !G.driving && !G.otherOnLadder()) add("thclimb", TH.base.x, TH.base.z, "🌳", "Climb up to the treehouse", () => startClimb(G, player), 1.8);
     const hz = hostSpot(); if (hz) L.push(hz);
     if (!G.driving && G.cart) add("cart", G.cart.x, G.cart.z, "🛺", "Drive the golf cart", enterCart, 2.3);
+    if (bikeOwned() && !G.driving && !G.biking && G.bike) add("bike", G.bike.x, G.bike.z, "🚲", "Ride my bike", hopOnBike, 1.8);
     // the ice cream truck and the pool, with your cousin (you pay from your own save: coop.js G.pay)
     if (npcs.truck && !G.driving) add("icecream", npcs.truck.x, npcs.truck.z, "🍦", "Ice cream!", SC.iceCream, 3.8);
     { const pz = poolSpot(); if (pz && !G.driving) L.push(pz); }
@@ -392,6 +436,7 @@ function interactables() {
   const cz = cousinSpot(); if (cz && !G.stand && !G.job) L.push(cz);
   const pz = poolSpot(); if (pz) L.push(pz);
   if (cartOwned() && !G.driving && G.cart) add("cart", G.cart.x, G.cart.z, "🛺", "Drive the golf cart", enterCart, 2.3);
+  if (bikeOwned() && !G.driving && !G.biking && G.bike) add("bike", G.bike.x, G.bike.z, "🚲", "Ride my bike", hopOnBike, 1.8);
   for (const hs of HOUSES) {
     if (hs.id === busy) continue;
     // 2026-12-10: the house is walk-in now (walk through the door, or tap this to go in)
@@ -418,7 +463,8 @@ function interactables() {
   add("fountain", SPOTS.fountain.x, SPOTS.fountain.z, "💃", "Film a dance", () => film("dance"), 3);
   add("skate", SPOTS.skate.x, SPOTS.skate.z, "🛹", "Film skate tricks", () => film("skate"), 3);
   add("garden", SPOTS.garden.x, SPOTS.garden.z, "🌻", "Community Garden", () => SC.openGive("garden"), 3);
-  for (const k in SPOTS) if (SPOTS[k].stand && (!G.stand || G.stand.spot === SPOTS[k].stand)) add(k, SPOTS[k].x, SPOTS[k].z, "🍋", G.stand ? "My stand" : "Lemonade stand", () => openStandSpot(k), 2.2);
+  { const mine = G.stand || G.standAway, ic = cocoaDay() ? "☕" : "🍋";
+    for (const k in SPOTS) if (SPOTS[k].stand && (!G.stand || G.stand.spot === SPOTS[k].stand)) add(k, SPOTS[k].x, SPOTS[k].z, ic, mine && mine.spot === SPOTS[k].stand ? (G.standAway ? "Open my stand again" : "My stand") : standWord(), () => openStandSpot(k), 2.2); }
   if (npcs.truck) add("icecream", npcs.truck.x, npcs.truck.z, "🍦", "Ice cream!", SC.iceCream, 3.8);
   if (S.dreamsOwned.includes("treehouse") && !G.driving && !G.otherOnLadder() && !(G.cousinOnLadder && G.cousinOnLadder())) add("thclimb", TH.base.x, TH.base.z, "🌳", "Climb up to the treehouse", () => { startClimb(G, player); sticker("treeclimb"); }, 1.8);
   return L;
@@ -808,7 +854,7 @@ function afterMove(dt, sp) {
   // working the lemonade stand: Run It Up's bartending loop while standing at it (seated on a ride stays seated)
   // (on the ladder the climb clip is held: leave it alone)
   if (player.hold && !(G.tree && G.tree.ph !== "in")) {
-    const riding = !!G.driving || rides.bike.visible;
+    const riding = !!G.driving || (rides.bike.visible && rides.bike.parent === player.root);
     // G.pose (round 3): a clip some scene wants held (filming, dance time, dinner, swimming, feeling sick); walking off drops
     // the standing ones (G.poseKeep keeps it while moving, e.g. swimming)
     if (G.pose && sp > 0.2 && !G.poseKeep) { G.pose = null; G.poseEnd && G.poseEnd(); G.poseEnd = null; }
@@ -821,6 +867,8 @@ function afterMove(dt, sp) {
   for (const it of interactables()) { const d = Math.hypot(it.x - G.pos.x, it.z - G.pos.z); if (d < it.r && d < bd) { bd = d; best = it; } }
   // in the cart and (nearly) stopped, with nothing else to tap: get out here
   if (!best && G.driving && G.vel < 0.6) best = { id: "getout", icon: "🚶", label: "Get out", act: exitCart };
+  // on the bike and stopped, with nothing else to tap (and not racing the trail): get off and walk
+  if (!best && G.biking && !G.driving && sp < 0.3 && !G.fun && !G.home && !G.tree && !G.inStore) best = { id: "getoffbike", icon: "🚶", label: "Get off bike", act: getOffBike };
   if (G.lock > 0) best = null;
   showAction(best);
 }

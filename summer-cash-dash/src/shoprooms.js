@@ -5,7 +5,8 @@ import {makeDog} from "./actors.js";
 import {SPOTS} from "./town.js";
 
 export const SHOPS={
-  market:[0x087667,0xf49b41,"Fresh picks",["Lemons","Apples","Milk","Cookies"]],
+  // 2026-12-12: the stand's supplies, straight off the shelf (visits.js MARKET_SHELF): lemons, sugar, cocoa mix, cups
+  market:[0x087667,0xf49b41,"Fresh picks",["Lemons","Sugar","Cocoa","Cups"]],
   toyswap:[0xb54671,0xffbf39,"Play it forward",["Teddies","Trains","Robots","Blocks"]],
   cards:[0x413592,0x1ac6bd,"Shuffle & play",["Cards","Dice","Games","Comics"]],
   antique:[0x633a38,0xd2a152,"Treasures & curios",["Clocks","Lamps","Vases","Books"]],
@@ -94,6 +95,20 @@ function stock(k,item,x,y,z,i){
     }else{
       box(x,y+.11,z,.4,.05,.05,0xabb9c2);
       for(const s of sides)oval(x+s*.139,y+.132,z,.075,ink,.13,.13);
+    }
+  }else if(item==="Sugar"){
+    for(const s of sides){   // two paper sacks, folded tops
+      box(x+s*.1,y,z,.17,.3,.13,paper);box(x+s*.1,y+.3,z,.15,.05,.1,0xf2e6c7);
+      box(x+s*.1,y+.14,z+.066,.13,.08,.006,0xff8fab);
+    }
+  }else if(item==="Cocoa"){
+    for(const s of sides){   // two tins of cocoa mix
+      tube(x+s*.1,y,z,.08,.26,0x7b4a2d);tube(x+s*.1,y+.26,z,.083,.03,red);
+      box(x+s*.1,y+.12,z+.079,.09,.08,.006,paper);
+    }
+  }else if(item==="Cups"){
+    for(const s of sides)for(let j=0;j<5;j++){   // two stacks of paper cups
+      tube(x+s*.1,y+j*.055,z,.062+j*.002,.1,j%2?paper:red);
     }
   }else if(item==="Bowls"||item==="Cookies"){
     for(let j=0;j<3;j++){

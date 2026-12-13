@@ -8,6 +8,8 @@ import { Input } from "./input.js";
 import { sfx } from "./audio.js";
 import { toast,btn,panel,h } from "./ui.js";
 import { npcs } from "./npcs.js";
+import { buySupply } from "./hustles/lemonade.js";
+import * as E from "./econ.js";
 import { SHOPS,AISLES,shopScene,busScene,busRoom,BUS_ROWS,BUS_DOOR,BUS_DRIVER } from "./shoprooms.js";
 
 // 2026-12-12 (user: "every store should be enterable"): walk straight through a store's front door to go in (the
@@ -238,6 +240,7 @@ function counter(v){
   else p.body.append(h("p",{class:"center"},visitGoal().text));
   p.body.append(btn("Leave store",()=>{p.close();leaveStore()},{icon:"🚪"}));
 }
+const MARKET_SHELF=["lemons","sugar","cocoa","cups"];   // shoprooms.js SHOPS.market's shelves, in order
 function shelf(v,j){
   const names=SHOPS[v.id][3];
   if(!v.order){work(v);return}
@@ -263,10 +266,15 @@ export function visitAction(){
     });
   }
   const j=AISLES.findIndex(([x,z])=>near(x,z+1.12,1.51));
+  // the Corner Market's shelves sell the stand's supplies straight off the shelf (an order in progress comes first)
+  if(j!==-1&&v.id==="market"&&!(v.order&&!v.order.paid)){
+    const s=E.SUPPLIES[MARKET_SHELF[j]];
+    return act(s.icon,"Buy "+s.name.toLowerCase()+" • $"+s.cost,()=>buySupply(MARKET_SHELF[j]));
+  }
   if(j!==-1)return act("🛍️",v.order?SHOPS[v.id][3][j]:"Start an order • $3",()=>shelf(v,j));
   return act("🧭","Shop guide",()=>{
     const p=panel({title:SPOTS[v.id].name,icon:"🧭",say:false});
-    p.body.append(h("p",{class:"center"},"Walk to the back counter to "+(v.id==="market"?"buy supplies.":v.id==="shelter"?"give to the shelter.":"sell your finds.")));
+    p.body.append(h("p",{class:"center"},v.id==="market"?"Walk up to a shelf to buy lemons, sugar, cocoa or cups, or the back counter for kits, ice, cookies and upgrades.":"Walk to the back counter to "+(v.id==="shelter"?"give to the shelter.":"sell your finds.")));
     p.body.append(h("p",{class:"center"},"Back shelves • "+SHOPS[v.id][3].slice(0,2).join(" / ")),
       h("p",{class:"center"},"Front shelves • "+SHOPS[v.id][3].slice(2).join(" / ")));
     if(!v.order)p.body.append(btn("Start an order • $3",()=>{p.close();work(v)},{icon:"📋"}));

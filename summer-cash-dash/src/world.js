@@ -736,22 +736,45 @@ function stands(dyn) {
     // the kid stands at sp; the counter is 1.3 m in front (toward +z for spots north of a road, flipped otherwise)
     const dir = sp.dir;               // +1: the road (and customers) are toward +z
     const cz = sp.z + dir * 1.3;
-    g.box(sp.x, 0, cz, 2.2, 1.05, 0.9, 0xfff3b0);
-    for (let k = 0; k < 4; k++) g.box(sp.x - 0.83 + k * 0.55, 0.05, cz + dir * 0.46, 0.5, 0.95, 0.02, k % 2 ? 0xffd60a : 0xffffff);
     g.box(sp.x, 1.05, cz, 2.4, 0.08, 1.1, 0xf8f9fa);
-    g.add(GEO.cyl, sp.x - 0.5, 1.13, cz, 0.22, 0.45, 0.22, 0xfff176);
-    for (let k = 0; k < 3; k++) g.add(GEO.cyl, sp.x + 0.2 + k * 0.28, 1.13, cz, 0.09, 0.2, 0.09, 0xffffff);
     for (const a of [-1, 1]) g.box(sp.x + a * 1.05, 1.05, cz - dir * 0.4, 0.08, 1.3, 0.08, 0xffffff);
-    // the LEMONADE board is the sign itself now (a flat label 1 cm off a yellow box used to flicker against it)
+    // 2026-12-12: two looks on the one counter: lemonade (yellow stripes, a lemon jug, paper cups) and, on rainy days,
+    // hot cocoa (brown + cream stripes, a steaming pot, mugs, its own sign) (showStand's drink)
+    const lem = new Batch(), coc = new Batch();
+    lem.box(sp.x, 0, cz, 2.2, 1.05, 0.9, 0xfff3b0);
+    for (let k = 0; k < 4; k++) lem.box(sp.x - 0.83 + k * 0.55, 0.05, cz + dir * 0.46, 0.5, 0.95, 0.02, k % 2 ? 0xffd60a : 0xffffff);
+    lem.add(GEO.cyl, sp.x - 0.5, 1.13, cz, 0.22, 0.45, 0.22, 0xfff176);
+    for (let k = 0; k < 3; k++) lem.add(GEO.cyl, sp.x + 0.2 + k * 0.28, 1.13, cz, 0.09, 0.2, 0.09, 0xffffff);
+    coc.box(sp.x, 0, cz, 2.2, 1.05, 0.9, 0xf1dcc0);
+    for (let k = 0; k < 4; k++) coc.box(sp.x - 0.83 + k * 0.55, 0.05, cz + dir * 0.46, 0.5, 0.95, 0.02, k % 2 ? 0x7b4a2d : 0xfff4e0);
+    coc.add(GEO.cyl, sp.x - 0.5, 1.13, cz, 0.27, 0.36, 0.27, 0xb23a2f);           // the pot
+    coc.add(GEO.cyl, sp.x - 0.5, 1.49, cz, 0.29, 0.04, 0.29, 0x8f2d24);           // its rim
+    coc.add(GEO.cyl, sp.x - 0.5, 1.47, cz, 0.24, 0.03, 0.24, 0x5a3022);           // cocoa inside
+    for (let k = 0; k < 3; k++) coc.add(GEO.ball, sp.x - 0.5 + (k - 1) * 0.09, 1.66 + k * 0.13, cz, 0.1 + k * 0.03, 0.1 + k * 0.03, 0.1 + k * 0.03, 0xf7f7f7);   // steam
+    for (let k = 0; k < 3; k++) {
+      const mx = sp.x + 0.2 + k * 0.28, mc = [0xe63946, 0x3a86ff, 0x8ac926][k];
+      coc.add(GEO.cyl, mx, 1.13, cz, 0.085, 0.17, 0.085, mc);
+      coc.box(mx + 0.1, 1.16, cz, 0.03, 0.1, 0.03, mc);                             // handle
+      coc.add(GEO.cyl, mx, 1.29, cz, 0.07, 0.012, 0.07, 0x5a3022);
+    }
     const grp = new THREE.Group(); grp.add(g.build(vcMat()));
+    const lemG = new THREE.Group(), cocG = new THREE.Group(); grp.add(lemG, cocG);
+    lemG.add(lem.build(vcMat())); cocG.add(coc.build(vcMat())); cocG.visible = false;
+    // the LEMONADE board is the sign itself now (a flat label 1 cm off a yellow box used to flicker against it)
     const s = sign("LEMONADE", 2.02, 0.42, "#ffd60a", "#e63946", sp.x, 2.52, cz - dir * 0.4, dir > 0 ? 0 : Math.PI, null, { rim: "#ffffff" });
-    world.scene.remove(s); grp.add(s);
+    world.scene.remove(s); lemG.add(s);
+    const s2 = sign("HOT COCOA", 2.02, 0.42, "#7b4a2d", "#fff4e0", sp.x, 2.52, cz - dir * 0.4, dir > 0 ? 0 : Math.PI, null, { rim: "#ffffff" });
+    world.scene.remove(s2); cocG.add(s2);
+    grp.userData.looks = { lemonade: lemG, cocoa: cocG };
     // umbrella + sign (upgrades)
     const um = new Batch(); um.add(GEO.cyl, sp.x + 1.4, 0, cz, 0.05, 2.6, 0.05, 0xffffff); um.add(GEO.cone, sp.x + 1.4, 2.4, cz, 1.6, 0.7, 1.6, 0xff006e);
     grp.userData.umbrella = um.build(vcMat()); grp.add(grp.userData.umbrella);
     // the Sign upgrade: a real two-post board by the road (was a blank pink box on a stick)
     const sg = sign("ICE COLD", 1.1, 0.75, "#ff006e", "#ffffff", sp.x - 1.95, 0.95, cz + dir * 0.5, dir > 0 ? 0 : Math.PI, "LEMONADE", { posts: true, postR: 0.045 });
-    world.scene.remove(sg); grp.userData.sign = sg; grp.add(sg);
+    world.scene.remove(sg); grp.add(sg);
+    const sg2 = sign("NICE & WARM", 1.1, 0.75, "#7b4a2d", "#ffffff", sp.x - 1.95, 0.95, cz + dir * 0.5, dir > 0 ? 0 : Math.PI, "HOT COCOA", { posts: true, postR: 0.045 });
+    world.scene.remove(sg2); grp.add(sg2);
+    grp.userData.sign = sg; grp.userData.signs = { lemonade: sg, cocoa: sg2 };
     grp.userData.counter = { x: sp.x, z: cz, dir };
     grp.visible = false;
     const col = { x0: sp.x - 1.15, x1: sp.x + 1.15, z0: cz - 0.5, z1: cz + 0.5, off: true };
@@ -912,10 +935,13 @@ export function showGift(id, on) {
   g.visible = on;
   if (g.userData.col) g.userData.col.off = !on;
 }
-export function showStand(spot, on, ups = {}) {
+export function showStand(spot, on, ups = {}, drink = "lemonade") {
   const g = world.dyn.stands[spot]; if (!g) return;
   g.visible = on; g.userData.col.off = !on;
-  g.userData.umbrella.visible = !!ups.umbrella; g.userData.sign.visible = !!ups.sign;
+  const cocoa = drink === "cocoa";
+  g.userData.looks.lemonade.visible = !cocoa; g.userData.looks.cocoa.visible = cocoa;
+  g.userData.umbrella.visible = !!ups.umbrella;
+  g.userData.signs.lemonade.visible = !!ups.sign && !cocoa; g.userData.signs.cocoa.visible = !!ups.sign && cocoa;
 }
 export function showSale(houseId, items, colors) {
   const g = world.dyn.sales[houseId]; if (!g) return;

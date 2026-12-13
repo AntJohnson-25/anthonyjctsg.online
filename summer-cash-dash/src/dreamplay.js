@@ -135,6 +135,7 @@ function goTo(t, label, icon, then) {
 function startCourse(id) {
   const C = COURSES[id];
   if (id === "bike" && G.driving) { toast("Park the golf cart and hop on your bike! 🚲", { icon: "🚲" }); return; }
+  if (id === "bike" && !G.biking && G.hopOnBike) { G.bike = null; G.hopOnBike(); }   // the bike comes to you for the trail
   G.fun = { kind: "course", id, C, ph: "toStart", i: 0, t: 0, cd: 0 };
   const F = G.fun;
   F.route = () => {
@@ -184,7 +185,7 @@ function placeRings(F) {
 }
 function updateCourse(dt) {
   const F = G.fun, C = F.C;
-  const ok = F.id === "kart" ? G.driving : !G.driving && owned("bike") && !G.home && !G.tree;
+  const ok = F.id === "kart" ? G.driving : !G.driving && G.biking && !G.home && !G.tree;
   if (F.ph === "toStart") {
     placeRings(F);
     if (ok && Math.hypot(G.pos.x - GATE.x, G.pos.z - GATE.z) < C.pass + 1) { F.ph = "count"; F.cd = 3; pop("3", "gain"); sfx.tap(); }

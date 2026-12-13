@@ -66,28 +66,42 @@ function pour(drink) {
   if (s.ice > 0) s.ice--;
 }
 
+// 2026-12-12 (user): "a pivot of the lemonade stand to hot cocoa when it's raining outside. The voice should follow suit
+// along with a cocoa stand." Rainy days: the stand is a hot cocoa stand (its own look, ☕ marker, Granny's cocoa lines).
+export const cocoaDay = () => !!(S.daily && S.daily.weather === "rainy");
+export const standWord = () => (cocoaDay() ? "Hot cocoa stand" : "Lemonade stand");
+
 // ---------------------------------------------------------------- set up a stand
 export function openStandSpot(spotKey) {
   const sp = SPOTS[spotKey], spotId = sp.stand;
   if (G.stand) { if (G.stand.spot === spotId) openLive(); else toast("You already have a stand open!", { icon: "🍋" }); return; }
-  const p = panel({ title: "Lemonade stand", icon: "🍋", wide: true, sayKey: "standsetup", sayText: "Set up your lemonade stand here?" });
-  if (S.supplies.cocoa > 0 && S.daily.weather === "rainy" && !S.drinkPicked) S.drink = "cocoa";
+  // 2026-12-12 (user: "purchase items from the store to replenish our lemonade stand"): back from the Corner Market,
+  // your stand is still set up: open it again (another spot? the one you left closes first)
+  if (G.standAway) {
+    if (G.standAway.spot === spotId) { resumeStand(); return; }
+    closeStand();
+  }
+  const rain = cocoaDay();
+  if (rain && !S.drinkPicked) S.drink = "cocoa";
+  const p = panel({ title: rain ? "Hot cocoa stand" : "Lemonade stand", icon: rain ? "☕" : "🍋", wide: true, sayKey: rain ? "cocoasetup" : "standsetup", sayText: rain ? "Set up a hot cocoa stand here?" : "Set up your lemonade stand here?" });
   const draw = () => {
     const b = p.clear();
     const W = E.WEATHER[S.daily.weather];
     b.append(h("div", { class: "row spread" }, h("div", null, h("b", null, E.STAND_SPOTS[spotId].name)), h("div", { class: "pill" }, W.icon + " " + W.name)));
     const cupsL = cupsAvailable("lemonade"), cupsC = cupsAvailable("cocoa");
     if (cupsL === 0 && cupsC === 0) {
-      b.append(h("p", { class: "say" }, "You need lemons, sugar and cups first! Get them at the Corner Market. 🛒"),
+      b.append(h("p", { class: "say" }, rain ? "It's raining: hot cocoa weather! You need cocoa mix and cups first. Get them at the Corner Market. 🛒" : "You need lemons, sugar and cups first! Get them at the Corner Market. 🛒"),
         btn("Show me the Corner Market", () => { p.close(); G.setGuide("market"); }, { icon: "📍", cls: "go" }));
       return;
     }
-    // drink
-    if (cupsC > 0) {
+    // drink (a rainy day always offers hot cocoa, even before you have the mix)
+    if (cupsC > 0 || rain) {
       b.append(h("div", { class: "row" }, h("span", null, "Sell: "),
         btn("Lemonade", () => { S.drink = "lemonade"; S.drinkPicked = true; draw(); }, { icon: "🍋", cls: S.drink === "lemonade" ? "sel" : "" }),
         btn("Hot cocoa", () => { S.drink = "cocoa"; S.drinkPicked = true; draw(); }, { icon: "☕", cls: S.drink === "cocoa" ? "sel" : "" })));
     } else S.drink = "lemonade";
+    if (S.drink === "cocoa" && cupsC === 0) b.append(h("p", { class: "say" }, "You need hot cocoa mix and cups! Get them at the Corner Market. ☕"),
+      btn("Show me the Corner Market", () => { p.close(); G.setGuide("market"); }, { icon: "📍", cls: "sm" }));
     const cups = cupsAvailable();
     b.append(h("p", null, "You can make ", h("b", null, cups), " cups.", cups === 0 ? " (Get more supplies!)" : ""));
     // price
@@ -118,17 +132,18 @@ function priceRow(redraw) {
 export function openStand(spotId) {
   const spotKey = Object.keys(SPOTS).find((k) => SPOTS[k].stand === spotId);
   const sp = SPOTS[spotKey];
-  showStand(spotId, true, S.upgrades);
+  showStand(spotId, true, S.upgrades, S.drink);
   G.pos.x = sp.x; G.pos.z = sp.z; G.yaw = sp.dir > 0 ? 0 : Math.PI;
   G.stand = { spot: spotId, sold: 0, earned: 0, cookies: 0, tips: 0, acc: 0.9, x: sp.x, z: sp.z, counter: { x: sp.x, z: sp.z + sp.dir * 1.3, dir: sp.dir } };
   G.refreshWorld();
-  speak("Your stand is open! Watch the customers.", "standopen");
+  speak("Your stand is open! Watch the customers.", S.drink === "cocoa" ? "cocoaopen" : "standopen");
   openLive();
   emit("progress", "stand");
 }
 function openLive() {
   if (G.stand.live && !G.stand.live.closed) return;
-  const p = panel({ title: S.drink === "cocoa" ? "Hot cocoa stand" : "Lemonade stand", icon: S.drink === "cocoa" ? "☕" : "🍋", live: true, cls: "livebar", say: false, onClose: () => closeStand() });
+  const mine = G.stand;
+  const p = panel({ title: S.drink === "cocoa" ? "Hot cocoa stand" : "Lemonade stand", icon: S.drink === "cocoa" ? "☕" : "🍋", live: true, cls: "livebar", say: false, onClose: () => { if (G.stand === mine) closeStand(); } });
   G.stand.live = p;
   const draw = () => {
     const b = p.clear();
@@ -137,6 +152,8 @@ function openLive() {
       h("span", { class: "pill" }, "Made ", coin(G.stand.earned)),
       h("span", { class: "pill" }, "Left: ", h("b", null, cupsAvailable()))));
     b.append(priceRow(draw));
+    if (cupsAvailable() === 0) b.append(h("p", { class: "say" }, "Sold out! Walk to the Corner Market for more. Your stand will wait for you. 🛒"),
+      btn("Show me the Corner Market", () => G.setGuide("market"), { icon: "📍", cls: "sm go" }));
     b.append(h("div", { class: "row" },
       btn("Film it", () => import("./influencer.js").then((m) => m.film("lemonade")), { icon: "📸", cls: "sm" }),
       btn("Close stand", () => p.close(), { icon: "🚪", cls: "sm" })));
@@ -144,9 +161,27 @@ function openLive() {
   G.stand.redraw = draw;
   draw();
 }
+// Walked away (to the Corner Market for more, say): the stand stays set up, nobody comes, it waits for you till the
+// evening. Come back and tap it to open it again.
+function standAway(st) {
+  G.stand = null; G.standAway = st;
+  if (st.live && !st.live.closed) st.live.close(true);
+  clearCustomers(); G.refreshWorld(); save();
+  toast("Your stand will wait for you here. Come back and tap it to open again!", { icon: S.drink === "cocoa" ? "☕" : "🍋", say: true, key: "standwait" });
+}
+function resumeStand() {
+  const st = G.standAway; G.standAway = null; G.stand = st;
+  const sp = SPOTS[Object.keys(SPOTS).find((k) => SPOTS[k].stand === st.spot)];
+  G.pos.x = sp.x; G.pos.z = sp.z; G.yaw = sp.dir > 0 ? 0 : Math.PI;
+  showStand(st.spot, true, S.upgrades, S.drink);
+  G.refreshWorld();
+  if (cupsAvailable() === 0) toast("Still no " + (S.drink === "cocoa" ? "cocoa" : "lemonade") + " to sell! Get more at the Corner Market.", { icon: "🛒" });
+  else speak("Your stand is open! Watch the customers.", S.drink === "cocoa" ? "cocoaopen" : "standopen");
+  openLive();
+}
 export function closeStand() {
-  const st = G.stand; if (!st) return;
-  G.stand = null;
+  const st = G.stand || G.standAway; if (!st) return;
+  G.stand = null; G.standAway = null;
   if (st.live && !st.live.closed) st.live.close(true);
   showStand(st.spot, false);
   clearCustomers();
@@ -159,10 +194,19 @@ export function closeStand() {
   save();
 }
 
+// (the market's shelves sell straight off the shelf too: visits.js)
+export function buySupply(id) {
+  const s = E.SUPPLIES[id]; if (!s) return false;
+  if (!spend(s.cost, "supplies")) return false;
+  S.supplies[id] += s.pack; buyFx(); emit("progress", "supplies");
+  toast("Bought " + s.name.toLowerCase() + ": +" + s.pack + " " + s.unit + " (you have " + S.supplies[id] + ")", { icon: s.icon });
+  if (G.standAway) toast("Now head back to your stand! 🍋", { icon: "📍" });
+  return true;
+}
 export function updateStand(dt) {
   const st = G.stand; if (!st) return;
   // walked away?
-  if (Math.hypot(G.pos.x - st.x, G.pos.z - st.z) > 6) { toast("You left your stand, so it closed.", { icon: "🍋" }); closeStand(); return; }
+  if (Math.hypot(G.pos.x - st.x, G.pos.z - st.z) > 6) { standAway(st); return; }
   const hour = S.time;
   const ctx = { sign: S.upgrades.sign, umbrella: S.upgrades.umbrella, followers: S.followers, kindness: kindness(), ice: S.supplies.ice, cookies: S.supplies.cookies };
   // lemonade partners (friends.js): the friend brings their friends, half again as many customers
@@ -184,7 +228,8 @@ export function updateStand(dt) {
         ventureMade("lemonade", n + (r.cookie ? 1 : 0));
         sfx.coin(); pop("+$" + (n + (r.cookie ? 1 : 0)) + (r.tip ? " tip!" : r.cookie ? " 🍪" : ""), "gain");
         sticker("firstcup"); if (S.totals.cups >= 100) sticker("hundredcups");
-        if (cupsAvailable() === 0) { toast("Sold out! Great job! 🎉", { icon: "🥤", say: true, key: "soldout" }); setTimeout(() => G.stand && closeStand(), 2500); }
+        // sold out: the stand stays put while you restock at the Corner Market (closing is up to you)
+        if (cupsAvailable() === 0) { toast("Sold out! Get more at the Corner Market. Your stand will wait! 🛒", { icon: "🥤", say: true, key: drink === "cocoa" ? "cocoaout" : "restock", ms: 5000 }); G.setGuide && G.setGuide("market"); }
       } else if (r.say) pop(r.say, "say");
       if (st.redraw) st.redraw();
       return r;

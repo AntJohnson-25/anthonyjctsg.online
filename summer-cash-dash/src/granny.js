@@ -53,6 +53,12 @@ export const LINES = {
   standsetup: ["You wanna set up your lemonade stand right here, sugar?"],
   standopen: ["Your stand is open, baby! Here come the customers!"],
   soldout: ["Sold plumb out! Well, ain't you somethin'!"],
+  // 2026-12-12: the stand waits while you restock; rainy days are hot cocoa days
+  restock: ["Sold plumb out! Run on over to the Corner Market for more, sugar. Your stand'll wait for ya."],
+  standwait: ["Your stand'll wait right here for ya, sugar. Come on back when you're ready."],
+  cocoasetup: ["It's rainin', sugar! You wanna set up a hot cocoa stand right here? Folks love somethin' warm on a wet day."],
+  cocoaopen: ["Your hot cocoa stand is open, baby! Here they come, all wet and chilly!"],
+  cocoaout: ["Sold plumb out of hot cocoa! Run on over to the Corner Market for more, sugar. Your stand'll wait for ya."],
   // yard sales
   yardsale: ["Ooh, a yard sale! Find somethin' cheap you can sell for more, sugar.", "Let's look for a good deal, baby!"],
   flea: ["The flea market! Look for them good deals, honey."],
