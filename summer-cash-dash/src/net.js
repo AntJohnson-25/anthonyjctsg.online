@@ -93,6 +93,13 @@ Net.isHost = () => !!N.host;
 /** The other players connected right now: [{ id, name }]. */
 Net.others = () => (N.room ? N.room.players.filter((p) => p.connected !== false && p.id !== Net.myId()).map((p) => ({ id: p.id, name: p.name || "Cousin" })) : []);
 Net.send = (data, to) => { if (N.client) N.client.relay(data, to).catch(() => { /* a lost update is replaced by the next one */ }); };
+/** Where a kid is, many times a second: on GameDB's fast lane (unordered, never resent, 2026-12-12), so one lost
+ * update doesn't hold up the ones behind it. Falls back to Net.send's lane by itself (older GameDB, slow lane). */
+Net.sendFast = (data, to) => {
+  if (!N.client) return;
+  if (typeof N.client.relayFast !== "function") { Net.send(data, to); return; }
+  N.client.relayFast(data, to).catch(() => {});
+};
 Net.link = () => (N.code ? location.origin + location.pathname + "?cousin=" + N.code : "");
 
 // ---------------------------------------------------------------- mailboxes

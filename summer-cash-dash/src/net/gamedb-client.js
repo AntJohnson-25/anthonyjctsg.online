@@ -138,6 +138,15 @@ export class GameClient {
   input(data) { return this.call('input', { data }); }
   /** Send fast, unsaved data (positions, aim) straight to the others in the room, or to one player with `to`. */
   relay(data, to) { return this.call('relay', to === undefined ? { data } : { data, to }); }
+  /** Like relay, for updates sent many times a second (where a player is): on the fast lane when there is one,
+   * where it may be lost or arrive before an older one (number them), and never waits for a reply. */
+  relayFast(data, to) {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== 1) return Promise.reject(new GameClientError('CLOSED', 'not connected'));
+    const text = JSON.stringify({ op: 'relay', f: 1, a: to === undefined ? { data } : { data, to } });
+    if (typeof ws.sendFast === 'function') ws.sendFast(text); else ws.send(text);
+    return Promise.resolve(true);
+  }
   /** The host's clock in milliseconds. */
   time() { return this.call('time'); }
   /** Run one of the host's custom actions. */

@@ -91,9 +91,11 @@ export function createHub({ db, kit, modes = {}, actions = {}, clientBoards = []
 
   // ── helpers ──
   const str = (v, what, max = 64) => { if (typeof v !== 'string' || !v || v.length > max) fail('BAD_INPUT', `${what} must be text (1 to ${max} characters)`); return v; };
-  function sendTo(playerId, msg) { const s = online.get(playerId); if (s) s.conn.send(JSON.stringify(msg)); }
+  function sendTo(playerId, msg, fast = false) { const s = online.get(playerId); if (s) put(s.conn, JSON.stringify(msg), fast); }
+  // fast: on the connection's fast lane when it has one (a relay marked fast)
+  function put(conn, text, fast) { if (fast && typeof conn.sendFast === 'function') conn.sendFast(text); else conn.send(text); }
   const members = code => db.query('SELECT rp.player_id AS id, p.name, rp.seat, rp.ready, rp.connected, k.key FROM gk_room_players rp LEFT JOIN gk_players p ON p.id = rp.player_id LEFT JOIN gk_keys k ON k.player_id = rp.player_id WHERE rp.code = ? ORDER BY rp.seat', [code]);
-  function broadcast(code, msg, exceptId) { const text = JSON.stringify(msg); for (const m of members(code)) { if (m.id === exceptId) continue; const s = online.get(m.id); if (s) s.conn.send(text); } }
+  function broadcast(code, msg, exceptId, fast = false) { const text = JSON.stringify(msg); for (const m of members(code)) { if (m.id === exceptId) continue; const s = online.get(m.id); if (s) put(s.conn, text, fast); } }
   const getRoom = code => db.get('SELECT * FROM gk_rooms WHERE code = ?', [code]);
   const roomOf = playerId => { const r = db.get('SELECT code FROM gk_room_players WHERE player_id = ?', [playerId]); return r ? getRoom(r.code) : null; };
   const snapshot = room => ({ code: room.code, mode: room.mode, host: room.host, status: room.status, private: room.private, maxPlayers: room.max_players, options: room.options ?? null, tick: room.tick, players: members(room.code) });
@@ -245,10 +247,10 @@ export function createHub({ db, kit, modes = {}, actions = {}, clientBoards = []
     // With `to`, only that room member gets it (private data such as a hand of cards).
     relay: (s, a) => {
       const room = needRoom(s.player), msg = { ev: 'relay', from: s.player, data: a.data };
-      if (a.to === undefined || a.to === null) broadcast(room.code, msg, s.player);
+      if (a.to === undefined || a.to === null) broadcast(room.code, msg, s.player, s.fast);
       else {
         if (!db.get('SELECT seat FROM gk_room_players WHERE code = ? AND player_id = ?', [room.code, str(a.to, 'to')])) fail('BAD_INPUT', 'that player is not in your room');
-        sendTo(a.to, msg);
+        sendTo(a.to, msg, s.fast);
       }
       return true;
     },
@@ -320,6 +322,12 @@ export function createHub({ db, kit, modes = {}, actions = {}, clientBoards = []
       }
       let msg; try { msg = JSON.parse(text); } catch { return conn.close(1007); }
       if (!msg || typeof msg !== 'object' || typeof msg.op !== 'string') return conn.close(1007);
+      // a fast relay (client.relayFast): passed on, on the fast lane where there is one, and never answered
+      if (msg.f === 1 && msg.op === 'relay') {
+        s.fast = true;
+        try { handle(s, msg); } catch (e) { if (!(e instanceof GameDBError)) log('gamedb hub error in fast relay', e); } finally { s.fast = false; }
+        return;
+      }
       let reply;
       try { reply = { id: msg.id, ok: true, r: handle(s, msg) ?? null }; }
       catch (e) {

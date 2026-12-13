@@ -76,6 +76,8 @@ const laneTag = (code, p, n) => toHex(sha256(utf8(`lane|${code}|${p}|${n}`))).sl
 // Every link is the same simple shape: { send(text), close(), readyState, onmessage(text), onclose(), lane }.
 
 const MAX_MSG = 256 * 1024, CHUNK = 4000, PART = 3000;
+// The fast lane's channel number (both ends make it with this number, so it needs no new handshake).
+const FAST_ID = 7;
 
 // Wait until the browser has finished listing the addresses it can be reached at (or long enough).
 async function finishedSdp(pc, waitMs = 2500, restarted = false) {
@@ -104,11 +106,18 @@ function opened(ch, pc, ms) {
 // single message). With `beat` (both ends speak protocol 2) the ends ping each other; a link
 // that goes quiet calls onStall (the friend's side repairs it) and ends if it stays quiet.
 // Frames: '0' last piece, '1' more pieces follow, '2' ping, '3' pong.
+// The fast lane (2026-12-12): a second channel, unordered and never resent, for messages a game marks fast
+// (where a player is right now: a lost one is simply replaced by the next, instead of holding up everything
+// behind it until it is resent). Frames on it: '4' a whole message, '5' hello. It is used only once the
+// other end has said hello on it: an older GameDB has no fast lane, and then everything stays on `ch`.
 function channelLink(pc, ch, { beat = false, timing = TIMING, patience = timing.repairMs, onStall = null } = {}) {
-  const link = { readyState: 1, onmessage: null, onclose: null, pc, lane: 'direct' };
+  const link = { readyState: 1, onmessage: null, onclose: null, pc, lane: 'direct', fast: false };
   let parts = '', ended = false, drop = null, stalled = false, heard = Date.now(), said = Date.now(), beater = null;
+  let fast = null, fastHi = null;
+  try { fast = pc.createDataChannel('gamedb-fast', { negotiated: true, id: FAST_ID, ordered: false, maxRetransmits: 0 }); } catch { fast = null; }
   const end = () => {
-    if (ended) return; ended = true; link.readyState = 3; clearTimeout(drop); clearInterval(beater);
+    if (ended) return; ended = true; link.readyState = 3; link.fast = false; clearTimeout(drop); clearInterval(beater); clearInterval(fastHi);
+    try { if (fast) fast.close(); } catch { /* closed */ }
     try { ch.close(); } catch { /* closed */ } try { pc.close(); } catch { /* closed */ }
     if (link.onclose) link.onclose();
   };
@@ -128,6 +137,22 @@ function channelLink(pc, ch, { beat = false, timing = TIMING, patience = timing.
     if (link.onmessage) link.onmessage(text);
   };
   ch.onclose = end;
+  if (fast) {
+    const hello = () => { if (!ended && fast.readyState === 'open') { try { fast.send('5'); } catch { /* closing */ } } };
+    const start = () => {
+      hello(); let n = 0;
+      fastHi = setInterval(() => { if (link.fast || ended || ++n > 20) { clearInterval(fastHi); return; } hello(); }, 500); // hellos can be lost too
+      if (fastHi.unref) fastHi.unref();
+    };
+    if (fast.readyState === 'open') start(); else fast.onopen = start;
+    fast.onmessage = ev => {
+      const d = ev.data; if (typeof d !== 'string' || !d || ended) return;
+      heard = Date.now();
+      if (!link.fast) { link.fast = true; trace('fast lane up'); if (d[0] === '5') hello(); } // answer once, so the other end knows too
+      if (d[0] === '4' && link.onmessage) link.onmessage(d.slice(1));
+    };
+    fast.onclose = () => { link.fast = false; };
+  }
   pc.onconnectionstatechange = () => {
     const s = pc.connectionState;
     if (s === 'closed') end();
@@ -152,6 +177,15 @@ function channelLink(pc, ch, { beat = false, timing = TIMING, patience = timing.
       raw('1' + text.slice(i, j)); i = j;
     }
     raw('0' + text.slice(i));
+  };
+  // A message that may be lost and may overtake others; falls back to the ordered lane when there is no fast
+  // lane, the message is too long for one piece, or the fast lane is backed up.
+  link.sendFast = text => {
+    if (ended) return;
+    if (link.fast && fast.readyState === 'open' && text.length <= CHUNK && !(fast.bufferedAmount > 65536)) {
+      try { fast.send('4' + text); return; } catch { /* fall back */ }
+    }
+    link.send(text);
   };
   link.stall = stall; // the network changed: check the link now
   link.close = end;
@@ -224,7 +258,7 @@ function busLink({ bus, keys, out, tag, timing = TIMING }) {
 
 // The link shape GameClient expects (onmessage gets { data }).
 function clientLink(link) {
-  const c = { get readyState() { return link.readyState; }, send: t => link.send(t), close: () => link.close(), onmessage: null, onclose: null, lane: link.lane, link };
+  const c = { get readyState() { return link.readyState; }, send: t => link.send(t), sendFast: t => (link.sendFast ? link.sendFast(t) : link.send(t)), close: () => link.close(), onmessage: null, onclose: null, lane: link.lane, link };
   link.onmessage = text => { if (c.onmessage) c.onmessage({ data: text }); };
   link.onclose = () => { if (c.onclose) c.onclose(); };
   return c;

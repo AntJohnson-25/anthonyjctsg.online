@@ -267,7 +267,7 @@ function hostTick(dt) {
   if (!sendDue(dt, H, act + w)) return;
   const pk = myPacket(); if (!pk) return;
   const c = S.cousin;
-  Net.send({ t: "h", ...pk, time: +S.time.toFixed(3), day: S.day, act, w, owed: c.loan ? c.loan.owed : 0 }, H.guest.id);
+  Net.sendFast({ t: "h", ...pk, time: +S.time.toFixed(3), day: S.day, act, w, owed: c.loan ? c.loan.owed : 0 }, H.guest.id);
 }
 // a new day on the host: the guest's town follows
 export function hostNewDay() { if (H.guest) Net.send({ t: "day", day: S.day, time: S.time, daily: S.daily, dreams: S.dreamsOwned }, H.guest.id); }
@@ -465,7 +465,7 @@ function guestTick(dt) {
   if (!sendDue(dt, V, "")) return;
   const pk = myPacket(); if (!pk) return;
   // working at the host's stand: you serve too
-  Net.send({ t: "s", ...pk, w: realSave().wallet }, V.hostId); V.sent = (V.sent || 0) + 1;
+  Net.sendFast({ t: "s", ...pk, w: realSave().wallet }, V.hostId); V.sent = (V.sent || 0) + 1;
 }
 
 // ================================================================= every frame + the mailbox at start-up
