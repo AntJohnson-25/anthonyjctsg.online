@@ -134,6 +134,7 @@ export function feedDucks(x, z) {
     const fly = { m, x0: x, z0: z, x: sx, z: sz, t: -k * 0.04, dur: 0.55 + reach * 0.12, on: false, life: 14 };
     m.position.set(x, 1, z); ducks.group.add(m); ducks.seeds.push(fly); n++;
   }
+  ducks.thrown = (ducks.thrown || 0) + n;
   return n;
 }
 

@@ -24,7 +24,9 @@ export const INVITE = typeof location !== "undefined" ? (new URLSearchParams(loc
 // 2026-12-10 (user: "improve the latency"): 20 updates a second while moving, 4 when standing still, and right away when
 // something changes (in/out of the cart, a new pose). Each update carries its velocity, so the other screen draws the kid
 // where they are NOW (a short guess ahead), not where they were one network trip ago.
-const RATE = 1 / 20, IDLE_RATE = 1 / 4, PING_EVERY = 2;
+// 2026-12-12 (user: "if we can improve the latency when playing with the cousin"): 30 a second while moving (was 20);
+// starting or stopping sends at once (standing still waited up to 1/4 s); and the guess ahead now covers the trip too.
+const RATE = 1 / 30, IDLE_RATE = 1 / 4, PING_EVERY = 2;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 const randId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 // each save has a private mailbox id (only ever sent to a cousin inside the sealed room)
@@ -46,7 +48,9 @@ function showCart(o, x, z, yaw) {
 export function driveRemote(o, pkt, dt) {
   const a = o.a;
   if (!pkt) { a.update(dt, 0); return; }
-  const p = a.root.position, age = pkt.at ? (now() - pkt.at) / 1000 : 0, fresh = age < AHEAD, ah = Math.min(age, AHEAD);
+  // how old the update is = time since it arrived + the trip over (half the measured round trip, up to 0.2 s)
+  const p = a.root.position, since = pkt.at ? (now() - pkt.at) / 1000 : 0, trip = Math.min(0.2, (LINK.rtt || 0) / 2000);
+  const fresh = since < AHEAD, ah = Math.min(since + trip, AHEAD + trip);
   const vx = fresh ? pkt.vx || 0 : 0, vz = fresh ? pkt.vz || 0 : 0, vr = fresh ? pkt.vr || 0 : 0;
   // where they are now = the last update + its velocity x how old it is
   const tx = pkt.x + (pkt.vx || 0) * ah, tz = pkt.z + (pkt.vz || 0) * ah, tr = pkt.r + (pkt.vr || 0) * ah;
@@ -130,8 +134,8 @@ function myPacket() {
 // time for the next update? fast while moving, slow standing still, now when something changed
 function sendDue(dt, st, extra) {
   const pl = G.player;
-  const key = extra + "|" + (G.tree ? G.tree.ph : "") + "|" + (G.driving ? "d" : "w") + "|" + ((pl && pl.holding) || "") + "|" + (G.cart ? G.cart.x.toFixed(1) + "," + G.cart.z.toFixed(1) : "");
   const moving = (G.tree && G.tree.ph !== "in") || (G.lastSpeed || 0) > 0.05 || (G.driving && Math.abs(G.vel || 0) > 0.05) || (pl && Math.abs(wrap(pl.root.rotation.y - ME.r)) > 0.02);
+  const key = extra + "|" + (moving ? "m" : "s") + "|" + (G.tree ? G.tree.ph : "") + "|" + (G.driving ? "d" : "w") + "|" + ((pl && pl.holding) || "") + "|" + (G.cart ? G.cart.x.toFixed(1) + "," + G.cart.z.toFixed(1) : "");
   st.sendT -= dt;
   if (key !== ME.key) { ME.key = key; st.sendT = 0; }
   if (st.sendT > 0) return false;

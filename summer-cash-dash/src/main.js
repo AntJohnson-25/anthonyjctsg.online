@@ -832,6 +832,7 @@ function feedTheDucks() {
   // face the water and toss
   G.yaw = Math.atan2(-7 - G.pos.x, -46 - G.pos.z); player.root.rotation.y = G.yaw;
   feedDucks(G.pos.x, G.pos.z);
+  if (G.cousinFeedDucks) G.cousinFeedDucks(G.pos.x, G.pos.z);   // your cousin comes up beside you and feeds them too
   if (player.has && player.has("waving")) player.play("waving", 1.8, 1.1);   // (no throw clip: a quick wave reads as the toss)
   if (S.daily.duckFed !== true) {
     S.daily.duckFed = true;

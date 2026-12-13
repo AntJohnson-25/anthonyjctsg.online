@@ -23,6 +23,7 @@ import { placeActor, familyParents } from "./home.js";
 import { panel, h, btn, coin, toast, confetti } from "./ui.js";
 import { sfx, speak } from "./audio.js";
 import { addVehicles } from "./solid.js";
+import { POND, feedDucks } from "./ducks.js";
 import { freeBodies, bodiesInUse, baseBody } from "./actors.js";
 import { inviteCousinPanel, hostingCousin, driveRemote, askLoan, sendLedger, guestName, sendTreat, askTreat } from "./coop.js";
 // her golf cart is solid to people
@@ -307,10 +308,42 @@ export function updateCousin(dt) {
   C.idleT = still ? C.idleT + dt : 0;
   // you're swimming: she waits at the pool side (friends.js) and does her own thing there
   const poolside = G.swim && Math.hypot(C.a.root.position.x - 37.6, C.a.root.position.z + 35.4) < 1.2;
-  const work = G.swim ? null : cousinGoal(C);
+  const work = G.swim ? null : duckGoal() || cousinGoal(C);
   const mine = !work && C.idleT > 3 && (!G.swim || poolside) ? ownThing(dt, true) : ownThing(dt, false);
   const back = venture() ? 3.0 : 1.8;   // behind your partner friend if there is one
   followStep(C, dt, (o) => work || (mine ? { x: o.a.root.position.x, z: o.a.root.position.z, face: null, hold: mine, side: false } : null), back);
+}
+
+// ---------------------------------------------------------------- feeding the ducks together
+// 2026-12-12 (user: "let the cousin feed the ducks with me too"): when you toss seed, she comes up beside you on the
+// bank (a step along the pond's edge), faces the water, tosses a handful of her own (a quick wave: there's no throw
+// clip), then goes back to following you. Gives up if she can't get there in 6 s.
+G.cousinFeedDucks = (x, z) => {
+  if (!C || !S.cousin || !S.cousin.arrived || S.cousin.driver === "net" || !C.a.root.visible) return false;
+  if (Math.hypot(C.a.root.position.x - x, C.a.root.position.z - z) > 12) return false;
+  if (C.duck && !C.duck.done) return true;   // already on her way / mid-toss
+  // a step along the bank from you, same distance out from the water
+  const ux = x - POND.x, uz = z - POND.z, ul = Math.hypot(ux, uz) || 1;
+  let side = 1;
+  const at = (s) => { const a = Math.atan2(uz, ux) + s * 1.15 / ul; return { x: POND.x + Math.cos(a) * ul, z: POND.z + Math.sin(a) * ul }; };
+  const p = C.a.root.position;   // the side she's nearer to
+  if (Math.hypot(at(-1).x - p.x, at(-1).z - p.z) < Math.hypot(at(1).x - p.x, at(1).z - p.z)) side = -1;
+  C.duck = { ...at(side), t: 0, done: false, tossed: false };
+  return true;
+};
+function duckGoal() {
+  const d = C && C.duck;
+  if (!d) return null;
+  d.t += 1 / 60;   // (rough: only for the give-up)
+  if (d.done || (d.t > 6 && !d.tossed)) { C.duck = null; return null; }
+  return { x: d.x, z: d.z, face: { x: POND.x, z: POND.z }, work: (dt) => {
+    if (!d.tossed) {
+      d.tossed = true; d.wait = 1.3;
+      feedDucks(d.x, d.z);
+      if (C.a.play && C.a.has && C.a.has("waving")) C.a.play("waving", 1.8, 1.1);
+      if (C.a.emote) C.a.emote("🦆", 1.4);
+    } else if ((d.wait -= dt) <= 0) d.done = true;
+  } };
 }
 
 // ---------------------------------------------------------------- the money: bedtime split + the loan
