@@ -12,6 +12,7 @@ export const LINES = {
   dream: ["Now what're you savin' up for this summer, sweet pea?"],
   intro: ["It's summer break, honey! You got thirty whole days to save up for your dream. Put a little in that piggy bank every night, now. You hear?"],
   gotdream: ["Well, I'll be! You saved up and got it all by yourself! Granny is so proud of you, sugar!"],
+  dreamready: ["Would you look at that piggy bank, sugar! You saved enough for your dream. You wanna go on and get it right now?"],
   // home + money
   home: ["Welcome home, baby. What're we gonna do?", "There's my sugar! Come on in the house."],
   jars: ["These here are your money jars, sugar. Some to spend, some to save, and some to give."],
