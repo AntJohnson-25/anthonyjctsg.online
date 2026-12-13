@@ -71,7 +71,10 @@ function ready(){
 export function enterStore(id,trade){
   if(!ready())return;
   const order=S.daily.shopOrders?.[id];
-  begin({...shopScene(id),id,trade,x:0,z:1.86,yaw:Math.PI,order,elapsed:0});
+  // 2026-12-12 (user: "let the cousin come into the stores with me too"): in behind you from the exit mat
+  const cous=cousinAlong();
+  begin({...shopScene(id),id,trade,x:0,z:1.86,yaw:Math.PI,order,elapsed:0,cous,cz:{x:.15,z:3.05,yaw:Math.PI,sp:0},trail:[{x:.15,z:3.05},{x:0,z:1.86}]});
+  if(cous)G.cousinRiding=cous;
   toast("Walk up to the counter or explore the shelves.",{icon:SPOTS[id].icon});
 }
 export function leaveStore(stay){
@@ -91,7 +94,6 @@ export function leaveStore(stay){
   Input.clear();
   if(G.player.hold&&G.player.holding==="seated"){G.player.holding=null;G.player.hold(null)}
   if(stay)return;
-  if(from.room==="bus"||from.bus)cousinOff();   // (the map or the evening can end a ride early too)
   // Out on the step (a store) or beside the bus door, facing away from the door.
   const D=from.id&&DOORS[from.id];
   if(D){
@@ -99,6 +101,7 @@ export function leaveStore(stay){
     G.pos.x=D[0]+D[2]*1.3;G.pos.z=D[1]+D[3]*1.3;G.yaw=Math.atan2(D[2],D[3]);G.camYaw=G.yaw+Math.PI;
     G.player.root.position.set(G.pos.x,0,G.pos.z);G.player.root.rotation.y=G.yaw;
   }
+  if(from.cous)cousinOff();   // out with you (store, parked bus, or a ride the map / the evening ended early)
 }
 
 // ---------------------------------------------------------------- inside the school bus
@@ -119,8 +122,8 @@ function cousinSit(a,on){
 function cousinOff(){
   const a=G.cousinRiding;if(!a)return;
   G.cousinRiding=null;cousinSit(a,false);
-  // just behind you, on your side of the street
-  const p={x:G.pos.x-Math.sin(G.yaw)*1.2,z:G.pos.z-Math.cos(G.yaw)*1.2};collide(p,.4);
+  // a little behind you and to the side (not back in the doorway)
+  const p={x:G.pos.x-Math.sin(G.yaw)*.5+Math.cos(G.yaw)*.9,z:G.pos.z-Math.cos(G.yaw)*.5-Math.sin(G.yaw)*.9};collide(p,.4);
   a.root.position.set(p.x,0,p.z);a.root.rotation.y=G.yaw;
 }
 export function enterBus(){
@@ -271,6 +274,18 @@ export function visitAction(){
   });
 }
 
+// The cousin in a room: walk your trail and stop "gap" metres behind you (your trail is always somewhere you could
+// walk, so she goes round the counters and shelves the way you did); standing still, she turns to face you.
+function trailFollow(v,dt,gap,top){
+  const c=v.cz,tr=v.trail,last=tr[tr.length-1];
+  if(Math.hypot(v.x-last.x,v.z-last.z)>.06){tr.push({x:v.x,z:v.z});if(tr.length>240)tr.shift()}
+  let want=tr[0],acc=0;
+  for(let k=tr.length-1;k>0;k--){acc+=Math.hypot(tr[k].x-tr[k-1].x,tr[k].z-tr[k-1].z);if(acc>=gap){want=tr[k-1];break}}
+  const dx=want.x-c.x,dz=want.z-c.z,d=Math.hypot(dx,dz),sp=d>.05?Math.min(top,d*3):0;
+  if(sp){c.x+=dx/d*sp*dt;c.z+=dz/d*sp*dt;c.yaw=Math.atan2(dx,dz)}
+  else{let dy=Math.atan2(v.x-c.x,v.z-c.z)-c.yaw;while(dy>Math.PI)dy-=Math.PI*2;while(dy<-Math.PI)dy+=Math.PI*2;c.yaw+=dy*Math.min(1,dt*4)}
+  c.sp=sp;
+}
 export function stepVisit(dt){
   const v=active;
   if(!v)return;
@@ -287,21 +302,7 @@ export function stepVisit(dt){
     if(d){if(d.hold&&d.holding!=="seated"&&d.has?.("seated")){d.holding="seated";d.hold("seated")}d.update(dt,0)}
     const {x,y}=Input.move,m=Math.hypot(x,y),speed=v.seat?0:m>.15?2.2*Math.min(1,m):0;
     // the cousin: down the aisle on your trail (about a step behind), or sitting in your row
-    if(v.cous){
-      const c=v.cz;
-      if(!c.seat){
-        const tr=v.trail,last=tr[tr.length-1];
-        if(Math.hypot(v.x-last.x,v.z-last.z)>.06){tr.push({x:v.x,z:v.z});if(tr.length>200)tr.shift()}
-        // the trail point ~0.85 m back from you
-        let want=tr[0],acc=0;
-        for(let k=tr.length-1;k>0;k--){acc+=Math.hypot(tr[k].x-tr[k-1].x,tr[k].z-tr[k-1].z);if(acc>=.85){want=tr[k-1];break}}
-        const dx=want.x-c.x,dz=want.z-c.z,d=Math.hypot(dx,dz),sp=d>.05?Math.min(2.3,d*3):0;
-        if(sp){c.x+=dx/d*sp*dt;c.z+=dz/d*sp*dt;c.yaw=Math.atan2(dx,dz)}
-        else c.yaw=Math.atan2(v.x-c.x,v.z-c.z);
-        c.sp=sp;
-      }
-      v.cous.update(dt,c.seat?0:c.sp);
-    }
+    if(v.cous){if(!v.cz.seat)trailFollow(v,dt,.85,2.3);v.cous.update(dt,v.cz.seat?0:v.cz.sp)}
     if(v.seat&&m>.6)standUp(v);
     else if(speed){
       // the walking camera looks up the bus toward the front (so you see your kid, the cousin behind and the driver):
@@ -326,6 +327,7 @@ export function stepVisit(dt){
     v.yaw=Math.atan2(x,-y);
   }
   G.lastSpeed=0;G.player.update(dt,speed);
+  if(v.cous){trailFollow(v,dt,1.05,3.3);v.cous.update(dt,v.cz.sp)}   // the cousin shops along a step behind
   if(v.trick&&(v.trick.t+=dt)>1.7)v.trick=null;
   v.pets.forEach((dog,i)=>dog.update(dt,0,v.trick?.i===i?(i?"roll":"beg"):"sit"));
 }
@@ -370,6 +372,7 @@ export function drawVisit(renderer,aspect){
         v.kYaw=(v.kYaw??0)+(clamp(want,-.75,.75)-(v.kYaw??0))*Math.min(1,.05);
         undo.push(borrow(keeper.root,v.scene,.88,0,-3.02,v.kYaw));
       }
+      if(v.cous)undo.push(borrow(v.cous.root,v.scene,v.cz.x,.035,v.cz.z,v.cz.yaw));
       v.tags.forEach((tag,j)=>{
         const target=v.order?.list[v.order.next]===j;
         tag.scale.setScalar(target?1.09+.046*Math.sin(v.elapsed*5):1);
