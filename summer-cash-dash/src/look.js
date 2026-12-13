@@ -289,35 +289,49 @@ export function makeLawnLife(scene, spots, flowerSpots) {
   });
   tufts.frustumCulled = false;   // spread over the whole town: one draw call either way
   scene.add(tufts);
-  // flowers: a little five-petal head on a stem
-  const fg = new THREE.IcosahedronGeometry(0.09, 0).translate(0, 0.32, 0);
-  const stem = new THREE.CylinderGeometry(0.012, 0.012, 0.32, 3).translate(0, 0.16, 0);
-  const merged = mergeTwo(fg, stem);
-  const fm = sway(new THREE.MeshLambertMaterial({ vertexColors: true }));
-  const flowers = new THREE.InstancedMesh(merged, fm, flowerSpots.length);
-  const COLS = [0xff5d8f, 0xffd60a, 0xffffff, 0xc77dff, 0xff9f1c, 0x4cc9f0];
-  flowerSpots.forEach(([x, z], i) => {
-    const k = 0.9 + ((x * 7.1 + z * 3.3) % 1 + 1) % 1 * 0.5;
-    flowers.setMatrixAt(i, m4.compose(p.set(x, 0, z), q.identity(), s.set(k, k, k)));
-    flowers.setColorAt(i, col.setHex(COLS[Math.abs(Math.round(x * 3 + z * 5)) % COLS.length]));
-  });
-  flowers.frustumCulled = false;
-  scene.add(flowers);
-  LOOK.grass = { tufts, flowers };
-}
-// two non-indexed geometries in one, with a vertex colour (petals white so instance colour shows, stems green)
-function mergeTwo(a, b) {
-  const A = a.index ? a.toNonIndexed() : a, B = b.index ? b.toNonIndexed() : b;
-  const pa = A.attributes.position.array, pb = B.attributes.position.array, na = A.attributes.normal.array, nb = B.attributes.normal.array;
-  const g = new THREE.BufferGeometry();
-  const pos = new Float32Array(pa.length + pb.length); pos.set(pa); pos.set(pb, pa.length);
-  const nor = new Float32Array(na.length + nb.length); nor.set(na); nor.set(nb, na.length);
-  const col = new Float32Array(pos.length);
-  for (let i = 0; i < pa.length; i += 3) { col[i] = 1; col[i + 1] = 1; col[i + 2] = 1; }
-  // stems: green regardless of the flower's colour (instance colour multiplies, so a dark green survives most)
-  for (let i = pa.length; i < pos.length; i += 3) { col[i] = 0.25; col[i + 1] = 0.55; col[i + 2] = 0.2; }
-  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
-  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-  return g;
+  // Curved petal fans on tilted stems. Instance the complete plant by species
+  // so the leaf and pollen colours never inherit the petal colour.
+  const flowers=[];
+  const palette=[0xff598b,0xffbd15,0xfff6dc,0xbb83fc];
+  for(let kind=0;kind<palette.length;kind++){
+    const pos=[],rgb=[],c=new THREE.Color(),TAU=Math.PI*2;
+    function tri(a,b,d,tint,shade=1){
+      c.setHex(tint);
+      for(const v of [a,b,d]){
+        pos.push(...v);const k=shade*(.64+.95*v[1]);rgb.push(c.r*k,c.g*k,c.b*k);
+      }
+    }
+    const h=[.34,.49,.29,.39][kind], n=[6,10,8,5][kind];
+    const at=(a,r,y)=>[Math.cos(a)*r,y,Math.sin(a)*r];
+    for(let j=0;j<3;j++){
+      const a=j*TAU/3,b=a+TAU/3;
+      tri(at(a,.012,0),at(a,.009,h),at(b,.012,0),0x39793a);
+      tri(at(b,.012,0),at(a,.009,h),at(b,.009,h),0x39793a);
+      const y=h*(.23+j*.17), tip=at(a,.142,y+.083);
+      for(const s of [-1,1])tri([0,y,0],at(a+s*.51,.082,y+.064),tip,0x59ad44,s===1?.76:1.1);
+    }
+    const petal=(a,r,y)=>at(a,r,h+y+.25*r*Math.cos(a));
+    const radius=[.132,.16,.122,.116][kind];
+    for(let j=0;j<n;j++){
+      const a=j*TAU/n,t=TAU/n,base=petal(a,.014,0), mid=petal(a,radius*.67,.009);
+      const out=petal(a,radius,kind===3?.087:.028+.013*Math.sin(j*3));
+      for(const s of [-1,1]){
+        const wing=petal(a+s*t*.49,radius*.79,kind===3?.06:.032);
+        tri(base,wing,mid,palette[kind],.84);
+        tri(mid,wing,out,palette[kind],1.08);
+      }
+      tri([0,h+.061,0],petal(a,.049,.022),petal(a+t,.049,.022),kind===1?0x7f4225:0xffab1e,j%2?.85:1.08);
+    }
+    const g=new THREE.BufferGeometry();
+    g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+    g.setAttribute("color",new THREE.Float32BufferAttribute(rgb,3));g.computeVertexNormals();
+    const mesh=new THREE.InstancedMesh(g,sway(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})),Math.ceil(flowerSpots.length/4));
+    let count=0;
+    for(let i=kind;i<flowerSpots.length;i+=4){
+      const [x,z]=flowerSpots[i],k=.84+.49*Math.abs(Math.sin(x*13+z*4));
+      mesh.setMatrixAt(count++,m4.compose(p.set(x,0,z),q.setFromEuler(e.set(0,x*4+z,0)),s.set(k,k,k)));
+    }
+    mesh.count=count;mesh.receiveShadow=true;scene.add(mesh);flowers.push(mesh);
+  }
+  LOOK.grass={tufts,flowers};
 }

@@ -3,6 +3,7 @@
 import * as E from "./econ.js";
 import { S, use, newProfile, save, earn, spend, sticker, tip, applySplit, interest, endDay, nextDay, startDay, emit, clockText, capacity } from "./state.js";
 import { profiles, settings, store, deleteProfile } from "./save.js";
+import { STOPS } from "./visits.js";
 import { SPOTS, HOUSES, ROADS, CULS } from "./town.js";
 import { panel, h, btn, coin, toast, confetti, closeAll } from "./ui.js";
 import { speak, sfx, Music, unlockAudio } from "./audio.js";
@@ -116,6 +117,24 @@ export function buyDream() {
       btn("Pick my next dream", () => { p.close(true); pickDream(false); }, { icon: "🌟" })));
   tip("dream", "Saving a little every day adds up to something big!");
   return got;
+}
+
+// 2026-12-12 (user: "once the summer saving goal is met we should be able to obtain our goal, even if we have days
+// left in the summer"): the moment the piggy bank reaches the dream's price, any day, offer it straight away. "Keep
+// saving" waits till tomorrow to ask again; the 🐷 bar at the top says "Tap to get it!" meanwhile.
+export function dreamReady() {
+  const d = S.dream && E.DREAMS[S.dream];
+  if (!d || S.jars.save < d.cost) return;
+  if (S.daily) S.daily.dreamAsk = S.dream;
+  save();
+  confetti(40); sfx.yay();
+  const p = panel({ title: "You did it!", icon: d.icon, noClose: true, sayKey: "dreamready", sayText: `You saved enough for ${d.name}! Do you want to get it now?` });
+  p.body.append(h("div", { class: "bigicon" }, d.icon),
+    h("p", { class: "big center" }, "You saved $" + S.jars.save + " for " + d.name + "!"),
+    h("p", { class: "center" }, "It costs $" + d.cost + ". Get it now and enjoy it for the rest of summer" + (S.jars.save > d.cost ? ", with $" + (S.jars.save - d.cost) + " left in your piggy bank." : ".")),
+    h("div", { class: "row" },
+      btn("Get it now!", () => { p.close(true); buyDream(); }, { icon: d.icon, cls: "go big" }),
+      btn("Keep saving", () => p.close(true), { icon: "🐷" })));
 }
 
 // ---------------------------------------------------------------- home
@@ -363,6 +382,7 @@ export function stickerBook() {
   p.body.append(grid);
 }
 const MAP_PLACES = () => [
+  ...STOPS.map(([name],i)=>["stop"+i,"🚌","Bus • "+name]),
   ["home", "🏠", "Home"], ["grandma", "👵", "Grandma Lou"], ["market", "🛒", "Corner Market"], ["toyswap", "🧸", "Toy Swap"], ["cards", "🃏", "Cards & Games"],
   ["antique", "🕰️", "Miss Ruby's Antiques"], ["sports", "⚽", "Sports Swap"], ["flea", "⛺", "Flea Market"], ["fountain", "⛲", "Fountain"],
   ["skate", "🛹", "Skate ramp"], ["shelter", "🐾", "Animal Shelter"], ["garden", "🌻", "Community Garden"],

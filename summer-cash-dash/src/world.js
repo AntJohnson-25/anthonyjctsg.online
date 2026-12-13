@@ -404,7 +404,7 @@ function houseLot(B, h) {
       if (!own) windowAt(B, h.x + dx, 1.25, z, 1.4, 1.2, [0, sg], z === fz ? shutter : undefined);
       if (z === fz) {
         as(B, SURF.wood, () => B.box(h.x + dx, 0.82, z + sg * 0.22, 1.5, 0.28, 0.3, shutter));
-        for (let k = 0; k < 5; k++) B.add(GEO.ball, h.x + dx - 0.6 + k * 0.3, 1.12, z + sg * 0.22, 0.12, 0.1, 0.12, [0xff5d8f, 0xffd60a, 0xffffff, 0xc77dff, 0xff9f1c][(k + Math.round(h.x)) % 5]);
+        for(let k=0;k<5;k++)blossom(B,h.x+dx-.6+k*.3,1.09,z+sg*.22,[0xff6293,0xffdc42,0xffffff,0xc77dff,0xff8725][Math.abs(k+Math.round(h.x))%5],.131);
       }
     }
   }
@@ -481,7 +481,7 @@ function park(B, dyn) {
   as(B, SURF.water, () => B.add(GEO.cyl, -7, 0.02, -46, 4.4, 0.12, 3.2, C.water));
   for (let k = 0; k < 9; k++) { const a = k * 0.7 + 0.4; B.add(GEO.cyl6, -7 + Math.cos(a) * 4.5, 0, -46 + Math.sin(a) * 3.4, 0.03, 0.7 + (k % 3) * 0.2, 0.03, 0x6a994e); }
   for (const a of [0.6, 2.6, 4.4]) B.add(GEO.cyl, -7 + Math.cos(a) * 2.4, 0.15, -46 + Math.sin(a) * 1.6, 0.4, 0.02, 0.4, 0x52b788);   // lily pads
-  for (const [x, z] of [[-8, -47], [-6, -45], [-5.5, -47.5]]) { B.box(x, 0.12, z, 0.35, 0.25, 0.5, 0xffd60a); B.box(x, 0.32, z + 0.2, 0.2, 0.2, 0.2, 0xffd60a); }
+  // (the ducks are their own animated models now: ducks.js)
   circ(-7, -46, 4.2);
   // playground: swings + sandbox + climber
   const px = 8, pz = -48;
@@ -543,7 +543,11 @@ function field(B, dyn) {
   fence(B, 52, 55, 55, 52, 0x6c757d, 3);
   // sports shack
   B.box(27, 0, 34, 6, 3, 4, 0xffd166); B.box(27, 3, 34, 6.6, 0.3, 4.6, 0x06d6a0); box(27, 34, 6, 4);
-  sign("SPORTS SWAP", 4.4, 0.8, "#06d6a0", "#fff", 27, 2.3, 31.95, Math.PI);
+  // 2026-12-12: a real front door (the shack is walk-in, visits.js DOORS.sports), with a window either side
+  as(B, SURF.wood, () => B.box(27, 0, 31.94, 1.5, 2.05, 0.14, 0x7a4b2a));
+  B.box(27, 1.05, 31.86, 0.8, 0.7, 0.04, 0xa8dadc); B.box(27.45, 0.95, 31.84, 0.06, 0.18, 0.06, 0xffd166);
+  for (const dx of [-2, 2]) { B.box(27 + dx, 1.0, 31.95, 1.3, 1.0, 0.1, 0xffffff); B.box(27 + dx, 1.07, 31.9, 1.15, 0.86, 0.06, 0x9fd3f0); }
+  sign("SPORTS SWAP", 4.4, 0.7, "#06d6a0", "#fff", 27, 2.55, 31.95, Math.PI);
   // skate ramp: two ramps + a deck
   B.add(GEO.wedge, 50, 0, 35, 4, 1.6, 4, 0xadb5bd, Math.PI);
   B.add(GEO.wedge, 56, 0, 35, 4, 1.6, 4, 0xadb5bd, 0);
@@ -587,6 +591,25 @@ function westSouth(B, dyn) {
   sign("HAPPY PAWS", 5, 0.9, "#e76f51", "#fff", -48, 3.4, 32.4, Math.PI, "Animal Shelter");
   fence(B, -54, 41, -54, 54, 0xd4a373); fence(B, -42, 41, -42, 54, 0xd4a373); fence(B, -54, 54, -42, 54, 0xd4a373);
   B.flat(-48, 47.5, 12, 13, 0xb5e48c, 0.03);
+  for(const x of [-51.5,-44.5]){
+    B.box(x,.79,32.18,2.4,.25,.39,0x368782);
+    for(let k=0;k<7;k++)blossom(B,x-.93+.31*k,1.02,32.16,k%2?0xffc341:0xf37077,.14);
+    for(let i=0;i<9;i++)B.add(GEO.box,x-1.12+i*.28,2.46,32.22,.277,.09,.78,i%2?0xfff5cd:0xe36c50,0,-.22);
+  }
+  for(const x of [-34,-26])for(const z of [36,42,48]){
+    for(const s of [-1,1])for(const t of [-1,1])B.box(x+s*1.93,0,z+t*1.15,.21,.66,.21,0xc69058);
+    for(const y of [.173,.347])B.box(x,y,z-1.208,3.88,.021,.026,0x482e21);
+    for(let k=0;k<5;k++){
+      const px=x-1.43+k*.717,pz=z+.797,py=1.52+.35*Math.cos(k*7+z);
+      B.add(GEO.cyl6,px,.52,pz,.034,py-.52,.034,0x43834c);
+      for(const s of [-1,1])B.add(GEO.ico1,px+.125*s,py-.36+.11*s,pz,.218,.081,.123,0x689f38,0,0,.46*s);
+      for(let j=0;j<12;j++){
+        const a=j*Math.PI/6;
+        B.add(GEO.ico,px+Math.cos(a)*.196,py+Math.sin(a)*.196,pz,.135,.071,.057,j%2?0xffb31d:0xffd946,0,0,a);
+      }
+      B.add(GEO.ball,px,py,pz,.153,.153,.091,0x793e1b);
+    }
+  }
   // garden
   fence(B, -37, 31, -37, 53, 0x6a994e, 0.7); fence(B, -23, 31, -23, 53, 0x6a994e, 0.7); fence(B, -37, 53, -23, 53, 0x6a994e, 0.7);
   fence(B, -37, 31, -32, 31, 0x6a994e, 0.7); fence(B, -28, 31, -23, 31, 0x6a994e, 0.7);
@@ -596,15 +619,39 @@ function westSouth(B, dyn) {
   // gifts
   const mk = (fn) => { const g = new Batch(); fn(g); const grp = new THREE.Group(); grp.add(g.build(vcMat())); grp.visible = false; return grp; };
   dyn.dogbeds = mk((g) => { for (const x of [-51, -48, -45]) { g.add(GEO.cyl, x, 0, 50, 0.9, 0.3, 0.7, 0xe63946); g.add(GEO.cyl, x, 0.12, 50, 0.7, 0.2, 0.5, 0xffe5ec); } });
-  dyn.cattower = mk((g) => { g.box(-41, 0, 33.5, 1.2, 0.2, 1.2, 0xa98467); g.add(GEO.cyl, -41, 0, 33.5, 0.15, 2.6, 0.15, 0xd6ccc2); g.box(-41, 1.2, 33.5, 1, 0.12, 1, 0xa98467); g.box(-41, 2.5, 33.5, 1, 0.12, 1, 0xa98467); g.add(GEO.ball, -41, 2.85, 33.5, 0.3, 0.25, 0.3, 0x6c584c); });
+  dyn.cattower = mk((g) => { g.box(-41, 0, 33.5, 1.2, 0.2, 1.2, 0xa98467); g.add(GEO.cyl, -41, 0, 33.5, 0.15, 2.6, 0.15, 0xd6ccc2); g.box(-41, 1.2, 33.5, 1, 0.12, 1, 0xa98467); g.box(-41, 2.5, 33.5, 1, 0.12, 1, 0xa98467); g.add(GEO.ball,-41,2.84,33.5,.362,.216,.256,0xad764e);
+    g.add(GEO.ball,-41,3.105,33.68,.204,.187,.18,0xcf9165);
+    for(const s of [-1,1]){
+      g.add(GEO.cone,-41+s*.115,3.208,33.68,.084,.167,.08,0xad764e);
+      g.add(GEO.ball,-41+s*.078,3.123,33.837,.023,.032,.02,0x282535);
+      g.add(GEO.ball,-41+s*.128,2.688,33.702,.079,.062,.126,0xffdbb3);
+    }
+    g.add(GEO.ball,-41,3.063,33.858,.034,.026,.022,0x9e5554);
+    g.add(GEO.ball,-40.68,2.97,33.49,.068,.29,.071,0x8d5834,0,0,-.38); });
   dyn.dogpark = mk((g) => { for (const z of [44, 47]) { g.add(GEO.cyl6, -50, 0, z, 0.06, 0.8, 0.06, 0x3a86ff); g.add(GEO.cyl6, -46, 0, z, 0.06, 0.8, 0.06, 0x3a86ff); g.box(-48, 0.8, z, 4.1, 0.1, 0.1, 0xffbe0b); } g.add(GEO.ball, -45, 0.2, 51, 0.2, 0.2, 0.2, 0xff006e); g.add(GEO.ball, -51, 0.2, 45, 0.2, 0.2, 0.2, 0x8ac926); });
   dyn.veggies = mk((g) => { for (const x of [-34, -26]) for (const z of [36, 42, 48]) for (let k = 0; k < 4; k++) g.add(GEO.ball, x - 1.4 + k * 0.95, 0.75, z + 0.2, 0.22, 0.22, 0.22, [0xf3722c, 0xe63946, 0xf9c74f, 0x90be6d][(k + z) % 4]); });
 }
 
+function blossom(b,x,y,z,c,r){
+  b.add(GEO.cyl6,x,y,z,.012,r*1.43,.012,0x527a32);
+  for(const s of [-1,1])b.add(GEO.ico,x+s*r*.39,y+r*.7,z,r*.57,r*.2,r*.26,0x489245,0,0,s*.55);
+  for(let i=0;i<6;i++){
+    const a=i*Math.PI/3;
+    b.add(GEO.ico,x+Math.sin(a)*r*.59,y+r*1.42,z+Math.cos(a)*r*.59,r*.326,r*.26,r*.55,c,a,-.34);
+  }
+  b.add(GEO.ico,x,y+r*1.56,z,r*.41,r*.28,r*.41,0xffbd29);
+}
 function flowerBeds(dyn) {
   const g = new Batch();
   const spots = [[-10, -29], [12, -29], [55, -35], [-26, -26], [-53.5, -26.5], [-26, -12], [-26, 12], [26, -12], [26, 12], [16, 27], [-40, 28], [54, -12]];
-  for (const [x, z] of spots) { g.add(GEO.cyl, x, 0, z, 1.1, 0.3, 1.1, 0x9c6644); for (let k = 0; k < 7; k++) g.add(GEO.ball, x + Math.cos(k * 0.9) * 0.65, 0.45, z + Math.sin(k * 0.9) * 0.65, 0.22, 0.22, 0.22, [0xff006e, 0xffbe0b, 0xff8fab, 0x8338ec, 0xfb5607][k % 5]); }
+  for(const [x,z] of spots){
+    g.add(GEO.cyl,x,0,z,1.09,.314,1.09,0xa65d41);
+    g.add(GEO.cyl,x,.265,z,1.148,.098,1.148,0xe59269);
+    g.add(GEO.cyl,x,.35,z,1.024,.031,1.024,0x573727);
+    for(let k=0;k<10;k++)blossom(g,x+Math.cos(k*.628)*.77,.38,z+Math.sin(k*.628)*.77,
+      [0xff5583,0xffcc28,0xfff2d8,0xa18afa,0xf36640][k%5],.19);
+    blossom(g,x,.38,z,0xffbe32,.354);
+  }
   dyn.flowers = new THREE.Group(); dyn.flowers.add(g.build(vcMat())); dyn.flowers.visible = false;
 }
 
@@ -805,6 +852,13 @@ export function buildWorld(scene) {
   scene.add(town);
   lawnLife(scene);
 
+  // Paired instanced wings over the gardens. The wing root is the hinge.
+  const wings=new THREE.InstancedMesh(new THREE.SphereGeometry(1,7,5).translate(1,0,0),
+    new THREE.MeshLambertMaterial(),48);
+  const tint=new THREE.Color();
+  for(let k=0;k<48;k++)wings.setColorAt(k,tint.setHex([0xff7b2a,0x4a93ea,0xffdf43,0xc768d8][Math.floor(k/4)%4]));
+  wings.frustumCulled=false;
+  world.wings=wings;scene.add(wings);
   flowerBeds(dyn); saleTables(dyn); stands(dyn); dreamsDyn(dyn);
   for (const k of ["slide", "flea", "dogbeds", "cattower", "dogpark", "veggies", "flowers", "treehouse", "studio"]) if (dyn[k]) scene.add(dyn[k]);
   for (const k in dyn.sales) scene.add(dyn.sales[k]);
@@ -876,7 +930,25 @@ export function showDream(id, on) {
   if (id === "art") { d.studio.visible = on; d.studioCol.off = !on; }
 }
 
+const wing=new THREE.Object3D();
+const blooms=[[-34,36],[-26,48],[-34,42],[-26,36],[-48,31.5],[2,-39],[-38,-52],[-9,-35],[-42,11],[46,12],[-32,-28],[-52,11]];
+function pollinators(t){
+  const mesh=world.wings;mesh.visible=!world.rain.visible;
+  if(!mesh.visible)return;
+  for(let k=0;k<12;k++){
+    const [x,z]=blooms[k],u=t*1.42+k*2.64,flap=.32+.86*Math.sin(19*t+k);
+    wing.position.set(x+1.23*Math.cos(u),1.44+.32*Math.sin(2.3*u),z+.712*Math.sin(u*2));
+    for(let j=0;j<4;j++){
+      const f=j<2;
+      wing.scale.set(f ? .102:.078,.017,f ? .074:.052);
+      wing.rotation.set(0,u+(j%2?0:Math.PI)+(f ? .33:-.466)*(j%2?1:-1),flap,"YXZ");
+      wing.updateMatrix();mesh.setMatrixAt(k*4+j,wing.matrix);
+    }
+  }
+  mesh.instanceMatrix.needsUpdate=true;
+}
 export function updateWorld(dt, cam) {
+  pollinators(world.t);
   world.t += dt;
   for (const id in world.markers) {
     const m = world.markers[id];

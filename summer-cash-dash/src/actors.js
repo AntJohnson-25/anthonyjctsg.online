@@ -199,13 +199,39 @@ function attachBody(a, def, M) {
 // A dog for dog-walking, the shelter and the puppy dream.
 export function makeDog(color = 0xc68642, scale = 1) {
   const root = new THREE.Group(); const b = new THREE.Group(); root.add(b); b.scale.setScalar(scale);
-  b.add(part(G.box, color, 0.4, 0.38, 0.8, 0, 0.5, 0));
-  const head = part(G.box, color, 0.34, 0.32, 0.34, 0, 0.78, 0.48); b.add(head);
-  b.add(part(G.box, 0x222222, 0.1, 0.08, 0.06, 0, 0.74, 0.66));
-  for (const x of [-0.13, 0.13]) b.add(part(G.box, 0x6f4518, 0.08, 0.2, 0.12, x, 0.98, 0.42));
-  const legs = [];
-  for (const x of [-0.14, 0.14]) for (const z of [-0.28, 0.28]) { const l = part(G.box, color, 0.1, 0.34, 0.1, x, 0.17, z); b.add(l); legs.push(l); }
-  const tail = part(G.box, color, 0.07, 0.07, 0.32, 0, 0.72, -0.52); tail.rotation.x = 0.6; b.add(tail);
+  // Round torso, bib, hocks and a hinged head. Keep the original trick/pose contract.
+  const cream=0xffedcf, dark=0x34242a, ear=color===0x3d3d3d?0x22202b:color===0xf1e3c6?0xb47945:0x804329;
+  const oval=(p,c,x,y,z,w,h,d)=>{
+    const m=part(G.head,c,w,h,d,x,y,z); p.add(m);return m;
+  };
+  oval(b,color,0,.486,0,.235,.226,.437);
+  oval(b,cream,0,.455,.299,.187,.203,.154);
+  oval(b,color,0,.651,.315,.185,.22,.17);
+  oval(b,color===0x3d3d3d?0x19caba:0xde3355,0,.662,.328,.197,.058,.185);
+  oval(b,0xf5be38,0,.622,.515,.045,.049,.014);
+  const head=new THREE.Group();head.position.set(0,.817,.423);b.add(head);
+  oval(head,color,0,0,0,.234,.213,.216);
+  oval(head,cream,0,-.043,.176,.151,.115,.12);
+  oval(head,dark,0,-.021,.289,.065,.042,.034);
+  oval(head,0xff808c,0,-.133,.244,.048,.051,.028);
+  const ears=[], eyes=[];
+  for(const s of [-1,1]){
+    oval(head,cream,.091*s,.105,.146,.054,.026,.032);
+    const eye=new THREE.Group();eye.position.set(s*.098,.036,.189);head.add(eye);eyes.push(eye);
+    oval(eye,dark,0,0,0,.039,.046,.032);
+    oval(eye,0xffffff,-.01,.016,.028,.011,.013,.008);
+    const e=oval(head,ear,s*.209,.003,-.016,.083,.177,.117);
+    e.rotation.z=s*.27;ears.push(e);
+  }
+  const legs=[];
+  for(const x of [-.143,.143])for(const z of [-.264,.264]){
+    const l=new THREE.Group();l.position.set(x,.365,z);b.add(l);legs.push(l);
+    oval(l,color,0,-.105,0,.081,.18,.087);
+    oval(l,cream,0,-.291,.025,.084,.077,.109);
+  }
+  const tail=new THREE.Group();tail.position.set(0,.557,-.326); b.add(tail);
+  oval(tail,color,0,.087,-.146,.056,.061,.212).rotation.x=.57;
+  oval(tail,cream,0,.199,-.29,.047,.049,.093).rotation.x=.91;
   root.add(shadow());
   root.userData.person = true; root.userData.r = 0.45 * scale;   // solid to people and cars (solid.js)
   let ph = Math.random() * 6;
@@ -221,6 +247,10 @@ export function makeDog(color = 0xc68642, scale = 1) {
         const back = i % 2 === 0;
         l.rotation.x = pose === "hop" ? (back ? -0.9 : 0.9) : sit ? (back ? 1.25 : sit === 2 ? -1.1 : 0.35) : pose === "roll" ? Math.sin(ph * 1.5 + i) * 0.5 : Math.sin(ph + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI : 0)) * 0.7 * k;
       });
+      head.rotation.z = Math.sin(ph*.29)*.077;
+      head.rotation.x = Math.cos(ph*.48)*.063 - (sit ? .104 : 0);
+      ears.forEach(e=>e.rotation.x=.18*k*Math.sin(ph));
+      eyes.forEach(e=>e.scale.y=ph%23<.75?.11:1);
       tail.rotation.y = Math.sin(ph * (sit ? 3 : 2.2)) * 0.6;
       const tilt = sit === 2 ? -1.0 : sit ? -0.5 : 0;
       b.rotation.x += (tilt - b.rotation.x) * Math.min(1, dt * 10);

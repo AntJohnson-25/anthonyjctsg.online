@@ -337,6 +337,7 @@ export const STICKERS = {
   save50: { icon: "🐷", name: "$50 in the piggy bank" },
   dream: { icon: "🌟", name: "Got a dream" },
   icecream: { icon: "🍦", name: "Ice cream break" },
+  ducks: { icon: "🦆", name: "Fed the ducks" },
   summer: { icon: "🏖️", name: "Finished summer break" },
   weekend: { icon: "⛺", name: "Flea market day" },
   // 2026-12-10

@@ -51,7 +51,11 @@ export function initNpcs() {
   // shopkeepers by their doors
   const K = [["market", 2.4, -6.4, Math.PI * 0], ["toyswap", -6.4, 2, Math.PI / 2], ["cards", 6.4, 2, -Math.PI / 2], ["antique", 11.5, 33.6, Math.PI],
     ["sports", 29.5, 31.2, Math.PI], ["shelter", -45.5, 31.5, Math.PI], ["garden", -32.5, 29.5, Math.PI]];
-  for (const [id, x, z, yaw] of K) npcs.keepers.push(place(seeded(id, { body: KEEPER_BODY[id] }), x, z, yaw));
+  for (const [id, x, z, yaw] of K) npcs.keepers.push(Object.assign(place(seeded(id, { body: KEEPER_BODY[id] }), x, z, yaw), {shopId:id}));
+  // 2026-12-12: the school bus driver, sitting up front inside the parked bus (visits.js borrows him into the bus
+  // room). Kept off the map (hidden) so his body still counts as in use: no twin of him walks the sidewalks.
+  npcs.driver = seeded("Mr. Gus, bus driver");
+  npcs.driver.root.position.set(40, 0, 22.6); npcs.driver.root.visible = false; G.scene.add(npcs.driver.root);
   npcs.flea = [];
   [[-11, 32.6], [-1, 32.6], [-6, 42.6]].forEach(([x, z], k) => { const a = place(seeded("flea" + x + z, { body: FLEA_BODY[k] }), x, z, Math.PI); a.root.visible = false; npcs.flea.push(a); });
   // shelter dogs

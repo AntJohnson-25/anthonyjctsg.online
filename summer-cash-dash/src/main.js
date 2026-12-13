@@ -1,6 +1,7 @@
 // Summer Cash Dash: boot, the game loop, the player, camera, places you can use, the guide arrow + auto-walk,
 // the day clock and the HUD.
 import * as THREE from "three";
+import {STOPS,busStops,enterStore,leaveStore,chooseStop,visitingShop,visitGoal,visitAction,stepVisit,drawVisit,enterBus,doorWalk} from "./visits.js";
 import * as E from "./econ.js";
 import { G, MOBILE } from "./ctx.js";
 import { buildWorld, collide, updateWorld, setSky, marker, setBubble, showSale, showFlea, showGift, showDream, world } from "./world.js";
@@ -43,6 +44,7 @@ import { startEvening, updateEvening, danceParty, DINNER, whereAmI } from "./eve
 import { rollSick, sickMorning, updateSick, sickSpeed, isSick, choreSpots, offerChores, choreDone, clearChores, poolSpot, clampPool, swimLift } from "./life.js";
 import { toW as homeToW } from "./home.js";
 import { solidFrame, avoid, addVehicles } from "./solid.js";
+import { initDucks, updateDucks, nearPond, feedDucks } from "./ducks.js";
 import { INVITE, joinVisit, beginVisit, placeHost, visiting, hostSpot, leaveVisit, updateCoop, checkMailbox, hostNewDay } from "./coop.js";
 // your cart while you drive it is solid to everyone else (parked, it's a world collider: CART_COL)
 addVehicles((box) => { if (G.driving && player) box(G.pos.x, G.pos.z, G.yaw, 2.6, 1.4, player.root); });
@@ -177,6 +179,7 @@ G.parkCartHome = () => {
   const d = homeDoorPos(); G.pos.x = d.x; G.pos.z = d.z;
   sfx.tap(); syncRides();
 };
+G.syncVisitRide=()=>{syncRides();nearest=null;hud.act.style.display="none"};
 function syncRides() {
   if (!player) return;
   if (!cartOwned()) G.driving = false;
@@ -185,7 +188,7 @@ function syncRides() {
     // tell them once they're out in the town (the title screen may still be up)
     const hint = setInterval(() => { if (G.playing && !anyPanel()) { clearInterval(hint); if (!G.driving) toast("Your golf cart is parked in the driveway! Walk up and tap 🛺 to drive.", { icon: "🛺" }); } }, 4000);
   }
-  const kart = cartOwned() && !!G.driving, bike = !kart && S.dreamsOwned.includes("bike") && !G.tree && !G.home;   // no bike up a ladder or indoors
+  const kart = cartOwned() && !!G.driving, bike = !kart && S.dreamsOwned.includes("bike") && !G.tree && !G.home && !G.inStore;   // no bike up a ladder or indoors
   rides.kart.visible = cartOwned(); rides.bike.visible = bike;
   // parked: the cart lives in the scene (and blocks the way); driving: under the kid
   if (!world.colliders.includes(CART_COL)) world.colliders.push(CART_COL);
@@ -236,6 +239,9 @@ G.resolve = (id) => {
   if (id === "stand") id = "stand_home";
   if (id === "flea" && !E.isWeekend(S.day)) return { ...SPOTS.flea, label: "Flea Market (weekends)" };
   const hs = house(id); if (hs) return { x: hs.fx, z: hs.fz, label: hs.name };
+  if(id.startsWith("stop") && STOPS[id.slice(4)]){
+    const [name,x,z]=STOPS[id.slice(4)];return {x,z,label:name+" bus stop"};
+  }
   const sp = SPOTS[id]; if (sp) return { x: sp.x, z: sp.z, label: sp.name };
   if (id === "treehouse") return { x: TH.base.x, z: TH.base.z, label: "Treehouse" };
   if (id.startsWith("friend_")) return friendSpot(id.slice(7));
@@ -246,6 +252,7 @@ const dist = (t) => Math.hypot(t.x - G.pos.x, t.z - G.pos.z);
 G.setGuide = (id, auto) => {
   const t = G.resolve(id);
   if (!t) { toast(id === "sale" ? "No yard sales left today. Try tomorrow!" : "Nothing like that right now.", { icon: "🗺️", say: true, key: id === "sale" ? "nosales" : "nothing" }); return; }
+  leaveStore();
   G.guide = { ...t, id };
   G.auto = auto ? (findPath(G.pos, t) || roadPath(G.pos, t)) : null;
   speak((auto ? "Let's go to " : "Follow the arrow to ") + t.label + "!", "letsgo");
@@ -311,6 +318,8 @@ marker("fountain", "📸", 0, 5.2, 3, RING.film); marker("skate", "📸", 53, 4.
 marker("shelter", "🐾", -48, 6.8, 33, RING.give); marker("garden", "🌻", -30, 3.4, 30, RING.give);
 for (const k in SPOTS) if (SPOTS[k].stand) marker(k, "🍋", SPOTS[k].x, 3.2, SPOTS[k].z, RING.stand).scale.set(1.25, 1.25, 1);
 marker("treehouse", "🌳", TH.base.x, 6.4, TH.base.z, RING.film);
+busStops();
+initDucks();
 const CAT_COL = { toys: 0xff8fab, cards: 0x3a86ff, vintage: 0x9d4edd, sports: 0x8ac926, music: 0xfb8500, books: 0xffd60a };
 
 G.refreshWorld = () => {
@@ -392,12 +401,22 @@ function interactables() {
     if (sale && sale.some((it) => !it.sold)) add(hs.id, hs.sx, hs.sz, "🏷️", "Yard sale", () => openSale(hs.id), 2.8);
     else if (jobAt(hs.id)) add(hs.id, hs.fx, hs.fz, E.JOBS[jobAt(hs.id).type].icon, "Job: " + E.JOBS[jobAt(hs.id).type].name, () => openJob(hs.id));
   }
-  add("market", SPOTS.market.x, SPOTS.market.z, "🛒", "Corner Market", openMarket, 3);
-  for (const id of ["toyswap", "cards", "antique", "sports"]) add(id, SPOTS[id].x, SPOTS[id].z, SPOTS[id].icon, "Sell at " + E.SHOPS[id].name, () => openShop(id), 3);
+  for(const id of ["market","toyswap","cards","antique","sports","shelter"]){
+    const sp=SPOTS[id];
+    add(id,sp.x,sp.z,sp.icon,"Enter "+sp.name,()=>{if(G.driving)exitCart();goInStore(id)},3);
+  }
+  // 2026-12-12 (user): the parked school bus is walk-in: climb aboard from either side (visits.js enterBus).
+  if(Math.abs(G.pos.x-40)<6.6&&Math.abs(G.pos.z-22.6)<2.72)
+    add("stop0",G.pos.x,G.pos.z,"🚌","Get on the bus",()=>{if(G.driving)exitCart();enterBus()});
+  STOPS.forEach(([name,x,z],i)=>add("stop"+i,x,z,"🚌","Ride the bus • "+name,()=>{
+    if(G.driving)exitCart();
+    chooseStop(i);
+  },i===0?3:1.86));
   add("flea", SPOTS.flea.x, SPOTS.flea.z, "⛺", "Flea Market", fleaMenu, 3.2);
+  // 2026-12-12 (user): feed the ducks from the pond's bank (ducks.js). Free, a handful at a time.
+  if (!G.driving && !G.job && nearPond(G.pos.x, G.pos.z)) add("ducks", G.pos.x, G.pos.z, "🌾", "Feed the ducks", feedTheDucks, 1);
   add("fountain", SPOTS.fountain.x, SPOTS.fountain.z, "💃", "Film a dance", () => film("dance"), 3);
   add("skate", SPOTS.skate.x, SPOTS.skate.z, "🛹", "Film skate tricks", () => film("skate"), 3);
-  add("shelter", SPOTS.shelter.x, SPOTS.shelter.z, "🐾", "Animal Shelter", () => SC.openGive("shelter"), 3);
   add("garden", SPOTS.garden.x, SPOTS.garden.z, "🌻", "Community Garden", () => SC.openGive("garden"), 3);
   for (const k in SPOTS) if (SPOTS[k].stand && (!G.stand || G.stand.spot === SPOTS[k].stand)) add(k, SPOTS[k].x, SPOTS[k].z, "🍋", G.stand ? "My stand" : "Lemonade stand", () => openStandSpot(k), 2.2);
   if (npcs.truck) add("icecream", npcs.truck.x, npcs.truck.z, "🍦", "Ice cream!", SC.iceCream, 3.8);
@@ -434,12 +453,18 @@ G.hud = () => {
   const d = S.dream && E.DREAMS[S.dream];
   hud.dream.textContent = d ? d.icon + " $" + S.jars.save + " / $" + d.cost : "🌟 Pick a dream!";
   hud.fill.style.width = d ? Math.min(100, S.jars.save / d.cost * 100) + "%" : "0%";
-  hud.fill.parentElement.classList.toggle("ready", !!(d && S.jars.save >= d.cost));
+  const ready = !!(d && S.jars.save >= d.cost);
+  hud.fill.parentElement.classList.toggle("ready", ready);
+  if (ready) hud.dream.textContent = d.icon + " Tap to get it!";
+  // saved enough: offer the dream now, once a day, at a calm moment (not mid-job, in a store, a scene or a game)
+  if (ready && G.playing && S.daily && S.daily.dreamAsk !== S.dream && !blocking() && !Mini.active && !G.inStore && !G.cutscene && !G.evening && !G.job && !G.fun && !G.stand && !G.ending && !visiting()) SC.dreamReady();
   hud.day.textContent = "Day " + S.day + " · " + E.weekday(S.day).slice(0, 3);
   hud.clock.textContent = clockText();
   hud.wx.textContent = E.WEATHER[S.daily ? S.daily.weather : "sunny"].icon;
   hud.bag.textContent = S.backpack.length ? S.backpack.length : "";
-  const g = currentGoal();
+  const g = visitGoal() || currentGoal();
+  $("goal-show").style.display=G.inStore?"none":"";
+  $("goal-walk").style.display=G.inStore?"none":"";
   const key = g ? g.text : "";
   if (key !== lastGoalKey) {
     lastGoalKey = key;
@@ -454,7 +479,7 @@ $("b-bag").addEventListener("click", () => { sfx.tap(); if (!blocking()) openBac
 $("b-phone").addEventListener("click", () => { sfx.tap(); if (!blocking()) openShineCam(); });
 $("b-jars").addEventListener("click", () => { sfx.tap(); if (!blocking()) SC.openJars(); });
 $("b-pause").addEventListener("click", () => { sfx.tap(); if (!blocking()) SC.pauseMenu(); });
-$("h-dreambox").addEventListener("click", () => { sfx.tap(); if (!blocking()) SC.openJars(); });
+$("h-dreambox").addEventListener("click", () => { sfx.tap(); if (blocking()) return; const d = S && S.dream && E.DREAMS[S.dream]; if (d && S.jars.save >= d.cost) SC.dreamReady(); else SC.openJars(); });
 hud.act.addEventListener("click", () => { if (nearest && !blocking()) { sfx.tap(); nearest.act(); } });
 
 on("money", (n) => { if (n > 0) { sfx.coin(); } G.hud(); hud.wallet.parentElement.classList.remove("bump"); void hud.wallet.offsetWidth; hud.wallet.parentElement.classList.add("bump"); });
@@ -494,6 +519,7 @@ G.endDay = () => {
 };
 G.finishDay = (after) => { after && after(); finishDayNow(); };
 G.closeAllForEvening = () => {
+  leaveStore();
   stopFun(); closeStand(); closeAll(); cancelFieldJob(); clearChores();
   if (G.tree) leaveTree();
   // (2026-12-12, user: "if we are in the golf cart headed home we should be allowed to guide the cart home and not be
@@ -515,6 +541,7 @@ G.quit = () => { if (visiting()) { leaveVisit(); return; } closeStand(); cancelF
 function herePos() { return G.tree ? { x: TH.base.x, z: TH.base.z, yaw: Math.PI / 2 } : G.home ? homeDoorPos() : { x: G.pos.x, z: G.pos.z, yaw: G.yaw }; }
 // Back on the ground at once (bedtime, quitting): no climb, the roof back on. (Out of the house too.)
 function leaveTree() {
+  leaveStore();
   if (G.home) { leaveHome(G, player, true); syncRides(); if (player) player.root.position.y = 0; }
   if (!G.tree) return;
   G.tree = null; G.pos.x = TH.base.x; G.pos.z = TH.base.z;
@@ -594,7 +621,7 @@ function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   // the character line-up (select.js) has the screen to itself while it's open
   // (it stands on the home lawn in the real town: keep the town ticking and the sun's shadows round the lawn)
-  if (G.sel) { G.sel.update(dt); updateWorld(dt, G.sel.cam); followSun(world.sunDir, G.sel.at.x, G.sel.at.z, dt); renderer.render(G.sel.scene, G.sel.cam); return; }
+  if (G.sel) { G.sel.update(dt); updateWorld(dt, G.sel.cam); updateDucks(dt, G.sel.cam); followSun(world.sunDir, G.sel.at.x, G.sel.at.z, dt); renderer.render(G.sel.scene, G.sel.cam); return; }
   pollInput(dt);
   if (G.playing && S && S.daily) {
     solidFrame();   // everything solid this frame (solid.js)
@@ -603,11 +630,15 @@ function frame(now) {
     const block = blocking() || Mini.active || (G.evening && G.evening.step === "dinner");
     if (!block) {
       // back / menu / shortcuts
-      if (Input.take("menu") || Input.take("back")) SC.pauseMenu();
+      if(G.inStore && Input.take("back"))leaveStore();
+      else if (Input.take("menu") || Input.take("back")) SC.pauseMenu();
       if (Input.take("phone")) openShineCam();
       if (Input.take("map")) SC.openMap();
       if (Input.take("bag")) openBackpack();
-      movePlayer(dt);
+      if(visitingShop()){
+        stepVisit(dt);
+        showAction(visitAction());
+      }else movePlayer(dt);
       // clock
       if (!G.ending && !visiting()) {   // (visiting: the clock is your cousin's, coop.js)
         S.time += dt * (E.DAY_END - E.DAY_START) / E.DAY_SECONDS;
@@ -660,9 +691,13 @@ function frame(now) {
   homeView(G, G.home ? camera : null);   // inside: roof off, the floor above and the walls on the camera's side down
   if (world.garageTops.home) world.garageTops.home.visible = !HOME.hideGarage;
   updateWorld(dt, camera);
+  updateDucks(dt, camera);
   followSun(world.sunDir, G.pos.x, G.pos.z, dt);
   autoQuality(dt);
-  if (!G.noRender) renderer.render(scene, camera);
+  if (!G.noRender) {
+    if(visitingShop())drawVisit(renderer,camera.aspect);
+    else renderer.render(scene,camera);
+  }
 }
 
 const _f = new THREE.Vector3();
@@ -709,6 +744,8 @@ function movePlayer(dt) {
       avoid(G.pos, 0.4, player.root, { statics: false });   // people, animals, the truck, traffic (2026-12-10)
       // through the front door: inside the house
       if (!G.driving && insideFootprint(G.pos.x, G.pos.z)) enterHome(G);
+      // through a store's front door: inside the store (2026-12-12; not while a job, stand or auto-walk is going)
+      if (!G.driving && !G.auto && !G.job && !G.fun && !G.stand) { const sid = doorWalk(G.pos, vx, vz); if (sid) goInStore(sid); }
     }
     // stuck on auto-walk (something in the way): skip to the next point
     if (G.auto && Math.hypot(G.pos.x - ox, G.pos.z - oz) < sp * dt * 0.2) { G.stuck = (G.stuck || 0) + dt; if (G.stuck > 0.8) { G.stuck = 0; G.auto.shift(); } } else G.stuck = 0;
@@ -785,6 +822,30 @@ function afterMove(dt, sp) {
   // in the cart and (nearly) stopped, with nothing else to tap: get out here
   if (!best && G.driving && G.vel < 0.6) best = { id: "getout", icon: "🚶", label: "Get out", act: exitCart };
   if (G.lock > 0) best = null;
+  showAction(best);
+}
+let duckT = 0;
+function feedTheDucks() {
+  const now = performance.now();
+  if (now - duckT < 1100) return;
+  duckT = now;
+  // face the water and toss
+  G.yaw = Math.atan2(-7 - G.pos.x, -46 - G.pos.z); player.root.rotation.y = G.yaw;
+  feedDucks(G.pos.x, G.pos.z);
+  if (player.has && player.has("waving")) player.play("waving", 1.8, 1.1);   // (no throw clip: a quick wave reads as the toss)
+  if (S.daily.duckFed !== true) {
+    S.daily.duckFed = true;
+    toast("The ducks love it! Duck seed, peas and oats are better for them than bread.", { icon: "🦆", ms: 5000 });
+    sticker("ducks");
+  } else player.emote && player.emote("🦆", 1.2);
+}
+// A store's menu from the counter (or straight away while a field job / stand is running, the old shortcut).
+function goInStore(id){
+  const trade=()=>id==="market"?openMarket():id==="shelter"?SC.openGive(id):openShop(id);
+  if(G.job||G.fun||G.stand)trade();
+  else enterStore(id,trade);
+}
+function showAction(best){
   nearest = best; G.nearId = best ? best.id : null;
   if (best) { hud.act.style.display = ""; hud.actI.textContent = best.icon; hud.actL.textContent = best.label; } else hud.act.style.display = "none";
   if (Input.take("act") && best) { sfx.tap(); best.act(); }
