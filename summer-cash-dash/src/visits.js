@@ -91,6 +91,7 @@ export function leaveStore(stay){
   Input.clear();
   if(G.player.hold&&G.player.holding==="seated"){G.player.holding=null;G.player.hold(null)}
   if(stay)return;
+  if(from.room==="bus"||from.bus)cousinOff();   // (the map or the evening can end a ride early too)
   // Out on the step (a store) or beside the bus door, facing away from the door.
   const D=from.id&&DOORS[from.id];
   if(D){
@@ -102,9 +103,31 @@ export function leaveStore(stay){
 
 // ---------------------------------------------------------------- inside the school bus
 // The parked bus by the ball field: step in, walk the aisle, take a seat, ride. The driver sits up front.
+// 2026-12-12 (user: "the cousin should be present ... when riding the bus and when entering the bus"): the cousin who's
+// with you (the AI cousin, close by; not a real cousin playing over the net, who has their own way about) climbs aboard
+// too. G.cousinRiding = her actor: cousin.js leaves her alone while it's set, and this file poses + animates her.
+// In the parked bus she follows your trail down the aisle (cz = her local spot) and sits across the aisle in your row;
+// on the ride she's in the seat beside you; when you get off she's right behind you.
+function cousinAlong(){
+  const C=G.cousinNear&&G.cousinNear();
+  return C&&S.cousin&&S.cousin.driver!=="net"&&!(G.cousinOnLadder&&G.cousinOnLadder())?C.a:null;
+}
+function cousinSit(a,on){
+  if(!a||!a.hold)return;
+  if(on&&a.has?.("seated")){a.holding="seated";a.hold("seated")}else if(!on&&a.holding==="seated"){a.holding=null;a.hold(null)}
+}
+function cousinOff(){
+  const a=G.cousinRiding;if(!a)return;
+  G.cousinRiding=null;cousinSit(a,false);
+  // just behind you, on your side of the street
+  const p={x:G.pos.x-Math.sin(G.yaw)*1.2,z:G.pos.z-Math.cos(G.yaw)*1.2};collide(p,.4);
+  a.root.position.set(p.x,0,p.z);a.root.rotation.y=G.yaw;
+}
 export function enterBus(){
   if(!ready())return;
-  begin({...busRoom(),room:"bus",x:.3,z:4.15,yaw:Math.PI,seat:null,elapsed:0});   // up the steps, facing down the aisle
+  const cous=cousinAlong();
+  begin({...busRoom(),room:"bus",x:.3,z:4.15,yaw:Math.PI,seat:null,elapsed:0,cous,cz:{x:.72,z:4.7,yaw:Math.PI,sp:0},trail:[{x:.3,z:4.15}]});   // up the steps, facing down the aisle
+  if(cous)G.cousinRiding=cous;
   toast("All aboard! Walk down the aisle and take a seat.",{icon:"🚌"});
 }
 const busFree=(x,z)=>{
@@ -127,12 +150,14 @@ function busRidePanel(){
 }
 function sitDown(v,z,s){
   v.seat={z,s};v.x=s*.79;v.z=z+.06;v.yaw=0;
+  if(v.cous){v.cz.x=-s*.79;v.cz.z=z+.06;v.cz.yaw=0;v.cz.sp=0;v.cz.seat=true;cousinSit(v.cous,true)}   // across the aisle, same row
   if(G.player.hold&&G.player.has?.("seated")){G.player.holding="seated";G.player.hold("seated")}
   toast("Comfy! Tap the button to pick a stop.",{icon:"💺"});
 }
 function standUp(v){
   if(!v.seat)return;
   v.x=0;v.z=v.seat.z+.06;v.yaw=Math.PI;v.seat=null;
+  if(v.cous){v.cz.x=0;v.cz.z=Math.min(4.4,v.z+.85);v.cz.yaw=Math.PI;v.cz.seat=false;v.trail=[{x:v.cz.x,z:v.cz.z},{x:v.x,z:v.z}];cousinSit(v.cous,false)}
   if(G.player.hold){G.player.holding=null;G.player.hold(null)}
 }
 function busAction(v,act){
@@ -164,9 +189,11 @@ export function chooseStop(from){
   });
 }
 export function rideTo(i){
+  const cous=active&&active.room==="bus"?active.cous:cousinAlong();
   if(active&&active.room==="bus")leaveStore(true);   // from your seat on the parked bus: off you go
   if(!ready())return;
-  begin({...busScene(STOPS[i][0]),bus:true,to:i,elapsed:0});
+  begin({...busScene(STOPS[i][0]),bus:true,to:i,elapsed:0,cous});
+  if(cous){G.cousinRiding=cous;cousinSit(cous,true)}
   if(G.player.hold && G.player.has?.("seated")){G.player.holding="seated";G.player.hold("seated")}
 }
 function arrive(){
@@ -175,7 +202,7 @@ function arrive(){
   G.yaw=active.to===3?Math.PI:0;
   G.camYaw=G.yaw+Math.PI;
   G.player.root.position.set(G.pos.x,0,G.pos.z);
-  leaveStore(true);sfx.yay();toast(name+" • All off!",{icon:"🚌"});
+  leaveStore(true);cousinOff();sfx.yay();toast(name+" • All off!",{icon:"🚌"});
 }
 export function visitGoal(){
   const v=active;
@@ -251,6 +278,7 @@ export function stepVisit(dt){
   v.elapsed+=dt;
   if(v.bus){
     G.player.update(dt,0);G.lastSpeed=0;
+    if(v.cous)v.cous.update(dt,0);
     if(v.elapsed>=4.5)arrive();
     return;
   }
@@ -258,12 +286,30 @@ export function stepVisit(dt){
     const d=npcs.driver;
     if(d){if(d.hold&&d.holding!=="seated"&&d.has?.("seated")){d.holding="seated";d.hold("seated")}d.update(dt,0)}
     const {x,y}=Input.move,m=Math.hypot(x,y),speed=v.seat?0:m>.15?2.2*Math.min(1,m):0;
+    // the cousin: down the aisle on your trail (about a step behind), or sitting in your row
+    if(v.cous){
+      const c=v.cz;
+      if(!c.seat){
+        const tr=v.trail,last=tr[tr.length-1];
+        if(Math.hypot(v.x-last.x,v.z-last.z)>.06){tr.push({x:v.x,z:v.z});if(tr.length>200)tr.shift()}
+        // the trail point ~0.85 m back from you
+        let want=tr[0],acc=0;
+        for(let k=tr.length-1;k>0;k--){acc+=Math.hypot(tr[k].x-tr[k-1].x,tr[k].z-tr[k-1].z);if(acc>=.85){want=tr[k-1];break}}
+        const dx=want.x-c.x,dz=want.z-c.z,d=Math.hypot(dx,dz),sp=d>.05?Math.min(2.3,d*3):0;
+        if(sp){c.x+=dx/d*sp*dt;c.z+=dz/d*sp*dt;c.yaw=Math.atan2(dx,dz)}
+        else c.yaw=Math.atan2(v.x-c.x,v.z-c.z);
+        c.sp=sp;
+      }
+      v.cous.update(dt,c.seat?0:c.sp);
+    }
     if(v.seat&&m>.6)standUp(v);
     else if(speed){
-      const nx=v.x+x/m*dt*speed,nz=v.z-y/m*dt*speed;
+      // the walking camera looks up the bus toward the front (so you see your kid, the cousin behind and the driver):
+      // up on the stick = toward the front, right = the camera's right (the bus's -x)
+      const nx=v.x-x/m*dt*speed,nz=v.z+y/m*dt*speed;
       if(busFree(nx,v.z))v.x=nx;
       if(busFree(v.x,nz))v.z=nz;
-      v.yaw=Math.atan2(x,-y);
+      v.yaw=Math.atan2(-x,y);
     }
     G.lastSpeed=0;G.player.update(dt,speed);
     return;
@@ -293,17 +339,25 @@ export function drawVisit(renderer,aspect){
   cam.aspect=aspect;cam.updateProjectionMatrix();
   try{
     if(v.room==="bus"){
-      // over the shoulder, from up the aisle toward the front; seated, a little higher looking down the rows
-      const cz=Math.min(5.3,v.z+(v.seat?2.1:2.35));
-      cam.position.set(v.seat?-.05:v.x*.5,(v.seat?1.95:1.88)+Math.max(0,v.z-3.2)*.12,cz);
-      cam.lookAt(v.seat?v.x*.5:v.x*.6,.95,v.z-1.6);
+      // walking: from further down the aisle looking toward the front (your kid, the cousin behind, the driver);
+      // seated: from the front looking back down the rows at the two of you
+      if(v.seat){
+        cam.position.set(.18,1.98,Math.min(4.75,v.z+1.75));   // (clear of the driver, who sits at x -.7 up front)
+        cam.lookAt(v.x*.5,.95,v.z-1.6);
+      }else{
+        const cz=Math.max(-5.55,v.z-2.4);
+        cam.position.set(v.x*.4,1.9+Math.max(0,-4.2-v.z)*.08,cz);
+        cam.lookAt(v.x*.6,.9,v.z+1.5);
+      }
       undo.push(borrow(G.player.root,v.scene,v.x,v.seat?.05:0,v.z,v.yaw));
       if(npcs.driver)undo.push(borrow(npcs.driver.root,v.scene,BUS_DRIVER.x,.05,BUS_DRIVER.z-.03,.55));
+      if(v.cous)undo.push(borrow(v.cous.root,v.scene,v.cz.x,v.cz.seat?.05:0,v.cz.z,v.cz.yaw));
     }else if(v.bus){
       v.town.position.x=-v.elapsed*7.4;
       cam.position.set(1,1.79,Math.max(5,3.47/aspect));
       cam.lookAt(0,1.29,0);
       undo.push(borrow(G.player.root,v.scene,0,.083+.015*Math.sin(10*v.elapsed),-.5,Math.PI/2));
+      if(v.cous)undo.push(borrow(v.cous.root,v.scene,-1.14,.083+.015*Math.sin(10*v.elapsed+.7),-.5,Math.PI/2));   // the seat beside you
     }else{
       const zoom=clamp(1/aspect,1,1.36),focus=v.x*(aspect<1?.88:.61);
       cam.position.set(focus,5.17*zoom,v.z*.62+5.47*zoom);

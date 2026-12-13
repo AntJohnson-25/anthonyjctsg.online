@@ -276,6 +276,7 @@ function treeStep(dt) {
 export function updateCousin(dt) {
   if (G.cutscene) { G.cutscene(dt); return; }
   if (!C || !S || !S.cousin || !S.cousin.arrived) return;
+  if (G.cousinRiding === C.a) return;   // on the bus with you: visits.js poses and animates her
   if (G.scenePlaced && G.scenePlaced.has(C.a)) { treeReset(); if (C.swim) { C.swim = false; swimY = 0; } C.a.update(dt, 0); return; }   // the evening has her (evening.js)
   const a = C.a;
   if (S.cousin.driver === "net") {   // your real cousin is playing her (coop.js)
