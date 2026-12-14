@@ -358,5 +358,11 @@ export const STICKERS = {
   biketrail: { icon: "🚲", name: "Rode the Bike Trail" },
   turbolap: { icon: "🏁", name: "Raced a Turbo Lap" },
   puppyplay: { icon: "🎾", name: "Puppy best friends" },
-  painter: { icon: "🎨", name: "Little artist" }
+  painter: { icon: "🎨", name: "Little artist" },
+  // 2026-12-14: life at home (homelife.js)
+  snack: { icon: "🧊", name: "Raided the fridge" },
+  chef: { icon: "👩‍🍳", name: "Cooked with Mom" },
+  dishes: { icon: "🍽️", name: "Washed the dishes" },
+  sweep: { icon: "🧹", name: "Swept the kitchen" },
+  couchnews: { icon: "🛋️", name: "Watched the news with Dad" }
 };

@@ -176,6 +176,7 @@ export function confirmBed() {
   p.body.append(h("p", null, "It's only " + clockText() + ". You can still earn money today!"),
     h("div", { class: "row" }, btn("Keep playing", () => p.close(), { icon: "☀️", cls: "go" }), btn("Sleep now", () => { p.close(true); G.endDay(); }, { icon: "😴" })));
 }
+G.tvNews = () => tvNews();   // (homelife.js: the news panel from the sofa)
 export function tvNews() {
   const W = E.WEATHER[S.daily.weather], F = E.WEATHER[S.forecast], hot = S.daily.market.hot;
   const text = `Today is ${W.name}. Tomorrow will be ${F.name}. ${E.SHOPS[hot.shop].name} really wants ${E.CATS[hot.cat].name} today. On ShineCam, everyone loves ${E.TOPICS[S.daily.trend].name}!`;

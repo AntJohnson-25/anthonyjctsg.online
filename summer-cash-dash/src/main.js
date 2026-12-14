@@ -41,6 +41,7 @@ import { openWorkbench } from "./hustles/yardsale.js";
 import { hooks } from "./state.js";
 import { ensureCousin, cousinDay, updateCousin, cousinSpot, cousinEarnHook, cousinShare, loanWeek, cousinArrives } from "./cousin.js";
 import { startEvening, updateEvening, danceParty, DINNER, whereAmI } from "./evening.js";
+import { heldStep, updateHomeLife, homeLifeSpots, allChoresDone, choresMenu, openFridge, cookWithMom, sitWithDad } from "./homelife.js";
 import { rollSick, sickMorning, updateSick, sickSpeed, isSick, choreSpots, offerChores, choreDone, clearChores, poolSpot, clampPool, swimLift } from "./life.js";
 import { toW as homeToW } from "./home.js";
 import { solidFrame, avoid, addVehicles } from "./solid.js";
@@ -412,10 +413,11 @@ function interactables() {
   }
   if (G.swim) return [poolSpot()];
   if (G.home) {
+    const life = homeLifeSpots(); if (life) return life;   // fridge / cooking / dishes / sweeping / the couch (homelife.js)
     const hs = homeSpots(G, HOME_ACTS);
     for (const s of choreSpots()) hs.push(s);
     // Mom's chores: once a day, petty cash for tidying (life.js)
-    if (G.home.zone === "g" && !choreDone() && !choreSpots().length) { const w = homeToW(-0.9, 0.9); hs.push({ id: "chores", x: w.x, z: w.z, icon: "🧹", label: "Chores for Mom ($5-10)", act: offerChores, r: 1.3 }); }
+    if (G.home.zone === "g" && !allChoresDone() && !choreSpots().length) { const w = homeToW(-0.9, 0.9); hs.push({ id: "chores", x: w.x, z: w.z, icon: "🧹", label: "Chores for Mom", act: choresMenu, r: 1.3 }); }
     return hs;
   }
   // up in the treehouse: only the things up there
@@ -472,7 +474,8 @@ function interactables() {
 // what the things in the house open (home.js homeSpots)
 const HOME_ACTS = {
   openHome: SC.openHome, tv: SC.tvNews, workbench: openWorkbench, jars: SC.openJars, book: SC.moneyBook, computer: SC.openComputer,
-  bed: () => (S.time >= 17 ? startEvening() : SC.confirmBed()), online: openOnline, bank: openBank, invest: openInvest, isTeen, player: () => player
+  bed: () => (S.time >= 17 ? startEvening() : SC.confirmBed()), online: openOnline, bank: openBank, invest: openInvest, isTeen, player: () => player,
+  couch: sitWithDad, fridge: openFridge, cook: cookWithMom
 };
 // The telescope: what you can see from up here (a little fun, and a money thought to take home)
 function treeScope() {
@@ -718,6 +721,7 @@ function frame(now) {
     updateCousin(dt);
     updateCoop(dt);
     updateEvening(dt);
+    updateHomeLife(dt);
     updateSick(dt);
     updateParents(G, dt);
     updateStreets(dt);
@@ -762,6 +766,8 @@ function movePlayer(dt) {
   if (G.tree && G.tree.ph !== "in") { const s = stepTree(G, player, dt); return afterMove(dt, s); }
   // lying in bed: stay put; push the stick to get up
   if (G.home && G.home.lying) { if (manual) getUp(G, player); else return afterMove(dt, 0); }
+  // at the fridge, the sink, the stove or on the sofa with Dad (homelife.js): stay put; push the stick to step away
+  if (heldStep(manual)) return afterMove(dt, 0);
   const hw = G.home && G.home.path && !manual ? homeWalkTarget(G) : null;
   if (manual) {
     G.auto = null; if (G.home) G.home.path = null;

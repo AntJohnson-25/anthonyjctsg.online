@@ -234,6 +234,48 @@ function buildRoof() {
   return B.build(vcMat());
 }
 
+// ---------------------------------------------------------------- the fridge's big door (2026-12-14)
+// A white door on a hinge at the fridge's front edge (toward the living room), with its handle and two magnets, and
+// behind it the lit inside: shelves of milk, juice, eggs, apples, lemons, cheese and a pitcher of lemonade. Built in the
+// fridge's own frame (x across, z out of the front) like at(); open(k) swings it, k = 0 shut .. 1 open.
+function fridgeDoor(g) {
+  const F = new THREE.Group(); F.position.set(4.12, 0, -1.9); F.rotation.y = -Math.PI / 2; g.add(F);
+  const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45, ...o });
+  const mesh = (geo, mat, x, y, z, sx, sy, sz, parent) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; (parent || F).add(m); return m; };
+  const BOX = new THREE.BoxGeometry(1, 1, 1);
+  // the inside: a cool white liner just in front of the body, glass shelves, the food
+  const inside = new THREE.Group(); inside.visible = false; F.add(inside);
+  mesh(BOX, M(0xeaf6ff, { emissive: 0xcfeaff, emissiveIntensity: 0.55 }), 0, GF + 0.66, 0.4, 0.8, 1.14, 0.01, inside);
+  for (const y of [0.42, 0.8]) mesh(BOX, M(0xdff3ff, { transparent: true, opacity: 0.7 }), 0, GF + y, 0.47, 0.8, 0.015, 0.14, inside);
+  mesh(BOX, M(0xffffff), -0.22, GF + 0.92, 0.46, 0.12, 0.24, 0.09, inside);   // milk
+  mesh(BOX, M(0x3a86ff), -0.22, GF + 1.04, 0.46, 0.12, 0.03, 0.09, inside);
+  mesh(BOX, M(0xff9f1c), -0.06, GF + 0.9, 0.46, 0.1, 0.2, 0.08, inside);       // orange juice
+  const pit = mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.24, 18), M(0xfff27a, { transparent: true, opacity: 0.85 }), 0.17, GF + 0.94, 0.47, 1, 1, 1, inside);   // lemonade
+  pit.name = "lemonade";
+  for (let k = 0; k < 6; k++) mesh(new THREE.SphereGeometry(0.03, 10, 8), M(0xfdf0d5), -0.28 + (k % 3) * 0.07, GF + 0.46, 0.44 + Math.floor(k / 3) * 0.06, 1, 1.25, 1, inside);   // eggs
+  for (let k = 0; k < 3; k++) mesh(new THREE.SphereGeometry(0.045, 12, 10), M(0xd62828), 0.02 + k * 0.08, GF + 0.475, 0.47, 1, 1, 1, inside);   // apples
+  for (let k = 0; k < 3; k++) mesh(new THREE.SphereGeometry(0.04, 12, 10), M(0xffd60a), 0.24 + (k % 2) * 0.06, GF + 0.47, 0.44 + k * 0.03, 1.2, 1, 1, inside);   // lemons
+  mesh(BOX, M(0xffc300), -0.2, GF + 0.12, 0.46, 0.18, 0.08, 0.1, inside);      // cheese
+  for (let k = 0; k < 3; k++) mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.07, 14), M([0xff8fab, 0xc77dff, 0x8ac926][k]), 0.05 + k * 0.08, GF + 0.12, 0.46, 1, 1, 1, inside);   // yogurt
+  const light = new THREE.PointLight(0xdff3ff, 0, 1.6); light.position.set(0, GF + 1.0, 0.7); inside.add(light);
+  // the door: hinged on the +x edge, the handle on the free edge
+  const hinge = new THREE.Group(); hinge.position.set(0.44, 0, 0.39); F.add(hinge);
+  const white = M(0xf1f3f5);
+  mesh(BOX, white, -0.43, GF + 0.62, 0.025, 0.86, 1.22, 0.05, hinge);
+  mesh(BOX, M(0xe9ecef), -0.43, GF + 0.62, -0.005, 0.8, 1.12, 0.02, hinge);   // the door's inside, with a bottle rack
+  for (const [x, c] of [[-0.6, 0xe63946], [-0.45, 0x2a9d8f], [-0.3, 0xffbe0b]]) mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.16, 12), M(c), x, GF + 0.36, -0.05, 1, 1, 1, hinge);
+  mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.4, 12), M(0xadb5bd), -0.77, GF + 0.75, 0.07, 1, 1, 1, hinge);
+  for (const [x, y, c] of [[-0.34, 0.95, 0x3a86ff], [-0.24, 0.75, 0x8ac926]]) mesh(BOX, M(c), x, GF + y, 0.055, 0.12, 0.12, 0.02, hinge);
+  return { group: F, hinge, inside, light, k: 0, want: 0,
+    open(k) { this.want = k; },
+    update(dt) {
+      if (this.k === this.want) return;
+      this.k += Math.sign(this.want - this.k) * Math.min(Math.abs(this.want - this.k), dt * 2.6);
+      hinge.rotation.y = this.k * 1.85;
+      inside.visible = this.k > 0.02; light.intensity = this.k * 1.2;
+    } };
+}
+
 // ---------------------------------------------------------------- the ground floor
 function buildGround() {
   const g = new THREE.Group(), B = new Batch(), solids = [];
@@ -297,6 +339,7 @@ function buildGround() {
     T(GEO.box, 0, GF + 0.65, 0, 1.5, 0.86, 0.06, 0x16161a);
     const scr = card(g, screenTex("tv"), 1.4, 0.78, null, 0, 0); scr.rotation.set(0, yawLocal(-Math.PI / 2), 0);
     scr.position.set(4.3 - 0.035, GF + 1.08, 1.6);
+    HOME.tv = scr; HOME.tvTex0 = scr.material.map;   // (homelife.js puts the live news on it while you watch with Dad)
     T(GEO.box, 0.62, GF + 0.5, 0.02, 0.12, 0.3, 0.12, 0x333333); T(HG.ball, 0.62, GF + 0.66, 0.1, 0.05, 0.05, 0.02, 0x555555);   // a speaker
     box(4.05, IU, 0.75, 2.45);
     plant(B, 4.15, 3.0, 1.0); circ(4.15, 3.0, 0.35);
@@ -358,8 +401,9 @@ function buildGround() {
     const F = at(B, 4.12, -1.9, -Math.PI / 2);
     F(HG.soft, 0, GF, 0, 0.88, 1.95, 0.78, 0xf1f3f5);
     F(GEO.box, 0, GF + 1.25, 0.39, 0.84, 0.015, 0.02, 0xced4da);
-    for (const y of [0.55, 1.45]) F(HG.cyl, -0.33, GF + y, 0.42, 0.018, 0.4, 0.018, 0xadb5bd);
-    for (const [x, y, c] of [[0.1, 1.55, 0xe63946], [0.25, 1.4, 0xffbe0b], [0.05, 0.95, 0x3a86ff], [0.2, 0.75, 0x8ac926]]) F(GEO.box, x, GF + y, 0.395, 0.12, 0.12, 0.02, c);
+    F(HG.cyl, -0.33, GF + 1.45, 0.42, 0.018, 0.4, 0.018, 0xadb5bd);   // the freezer handle (the big door is its own hinged part)
+    for (const [x, y, c] of [[0.1, 1.55, 0xe63946], [0.25, 1.4, 0xffbe0b]]) F(GEO.box, x, GF + y, 0.395, 0.12, 0.12, 0.02, c);
+    HOME.fridge = fridgeDoor(g);   // 2026-12-14: the big door swings open (homelife.js)
     box(3.68, IU, -2.38, -1.42);
     // round table + four chairs + a bowl of fruit
     const T = at(B, 1.6, -1.1);
@@ -901,6 +945,8 @@ function talk(G, who, acts) {
   const p = panel({ title: mom ? "Mom" : "Dad", icon: mom ? "👩" : "👨" });
   p.body.append(h("p", { class: "say" }, line));
   const row = h("div", { class: "row wrap" });
+  if (mom) row.append(btn("Help Mom cook", () => { p.close(true); acts.cook(); }, { icon: "🍳", cls: "go" }));
+  else row.append(btn("Watch the news with Dad", () => { p.close(true); acts.couch(); }, { icon: "🛋️", cls: "go" }));
   if (mom) row.append(btn("Sell online with Mom", () => { p.close(true); acts.online(); }, { icon: "💻", cls: "go" }), btn("Hug", () => { p.close(true); sfx.yay(); if (a && a.emote) a.emote("🤗", 1.6); }, { icon: "🤗" }));
   else row.append(teen ? btn("Sprout Invest with Dad", () => { p.close(true); acts.invest(); }, { icon: "🌱", cls: "go" }) : btn("The bank with Dad", () => { p.close(true); acts.bank(); }, { icon: "🏦", cls: "go" }),
     btn("High five", () => { p.close(true); sfx.yay(); if (a && a.emote) a.emote("✋", 1.6); }, { icon: "✋" }));
@@ -908,7 +954,7 @@ function talk(G, who, acts) {
 }
 
 // ---------------------------------------------------------------- what you can tap in here
-// acts: { openHome, tv, workbench, jars, book, computer, bed, online, bank, invest, isTeen, player }
+// acts: { openHome, tv, workbench, jars, book, computer, bed, online, bank, invest, isTeen, player, couch, fridge, cook }
 export function homeSpots(G, acts) {
   const H = G.home, L = [];
   if (!H) return L;
@@ -918,9 +964,10 @@ export function homeSpots(G, acts) {
     add("hdoor", 0, 2.75, "🚪", "Go outside", () => { H.path = [{ u: 0, v: HD + 0.5 }]; }, 0.85);
     add("hup", -3.95, 1.95, "⬆️", "Go up to my room", () => { H.path = [{ u: -3.95, v: 1.7 }, { u: -3.95, v: ST.top - 0.6 }, { u: -2.6, v: -2.7 }]; }, 0.85);
     add("htable", 1.6, 0.05, "🏠", "Family table", acts.openHome, 0.85);
-    add("htv", 3.75, 0.45, "📺", "Watch the news", acts.tv, 0.75);
+    add("htv", 2.65, 0.75, "🛋️", "Sit with Dad + watch the news", acts.couch, 0.8);   // 2026-12-14: on the sofa beside Dad
+    add("hfridge", 3.3, -1.6, "🧊", "Open the fridge", acts.fridge, 0.6);
     add("hbench", -2.35, -2.3, "🔨", "Workbench", acts.workbench, 0.8);
-    add("hmom", 3.0, -1.55, "👩", "Talk to Mom", () => talk(G, "mom", acts), 0.8);
+    add("hmom", 2.7, -1.55, "👩", "Talk to Mom", () => talk(G, "mom", acts), 0.8);
     add("hdad", 2.95, 2.55, "👨", "Talk to Dad", () => talk(G, "dad", acts), 0.75);
   } else if (H.zone === "u") {
     add("hdown", -3.95, -2.75, "⬇️", "Go downstairs", () => { H.path = [{ u: -3.95, v: -2.75 }, { u: -3.95, v: ST.bot + 0.7 }]; }, 0.8);
@@ -938,6 +985,8 @@ export const SEATS = [0, 1, 2, 3].map((k) => { const a = k * Math.PI / 2 + Math.
 export const houseYaw = yawW;
 export const houseGroup = () => (root ? root.parent : null);
 export const familyParents = () => parents;
+export const groundGroup = () => groundIn;
+export const yawHouse = yawW;
 // Put an actor at a spot in the house (house frame), standing (or seated: y a touch up), upright.
 export function placeActor(a, u, v, yawH, y = GF) {
   const w = toW(u, v); a.root.position.set(w.x, y, w.z); a.root.rotation.y = yawW(yawH);

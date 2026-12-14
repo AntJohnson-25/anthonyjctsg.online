@@ -337,6 +337,11 @@ label { font-weight: bold; }
 .dinnerbar .dline { font-weight: 800; text-align: center; margin: 2px 0 8px; font-size: 18px; }
 .dinnerbar .dchoices { justify-content: center; gap: 8px; }
 .dinnerbar .dchoices .btn { flex: 1 1 160px; }
+/* 2026-12-14 homelife.js: the stir meter (tap when the needle is in the green) */
+.homebar .hslot:empty { display: none; }
+.stirmeter { position: relative; height: 26px; margin: 4px 8px 10px; border-radius: 13px; background: linear-gradient(90deg, #ffb4a2, #ffe8d6 30%, #ffe8d6 70%, #ffb4a2); border: 3px solid #fff; box-shadow: inset 0 1px 4px rgba(0,0,0,.2); }
+.stirzone { position: absolute; left: 38%; width: 24%; top: 0; bottom: 0; background: #8ac926; border-radius: 8px; opacity: .85; }
+.stirneedle { position: absolute; top: -6px; bottom: -6px; width: 8px; margin-left: -4px; background: #1d3557; border-radius: 4px; left: 0; }
 /* the dance pad: slimmer so the dancers show above it */
 .overlay.live.dance .panel { width: min(440px, 96vw); max-height: 40vh; max-height: 40dvh; background: rgba(255,253,245,0.7); }
 .overlay.live.dance .phead { padding: 4px 12px; font-size: 15px; }
