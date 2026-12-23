@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { world } from "./world.js";
 import { npcs } from "./npcs.js";
-import { G } from "./ctx.js";
+import { G, MOBILE } from "./ctx.js";
 import { loadVehicle, makeVehicle, VEH } from "./vehicles.js";
 import { addVehicles, clearAhead } from "./solid.js";
 
@@ -105,7 +105,7 @@ export function updateStreets(dt) {
   }
   // past ~85 m (into the fog, a few pixels tall) a 10-20k-triangle vehicle isn't worth drawing
   const cx = G.camera.position.x, cz = G.camera.position.z;
-  const cull = (r) => { const p = r.position; r.visible = (p.x - cx) ** 2 + (p.z - cz) ** 2 < 85 * 85; };
+  const cull = (r) => { const p = r.position; r.visible = (p.x - cx) ** 2 + (p.z - cz) ** 2 < (MOBILE ? 62 * 62 : 85 * 85); };
   for (const p of streets.parked) cull(p.root);
   for (const c of streets.traffic) cull(c.root);
   if (npcs.truck) cull(npcs.truck.root);

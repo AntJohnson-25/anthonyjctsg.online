@@ -7,11 +7,11 @@ import { G, MOBILE } from "./ctx.js";
 import { buildWorld, collide, updateWorld, setSky, marker, setBubble, showSale, showFlea, showGift, showDream, world } from "./world.js";
 import { initNpcs, updateNpcs, setHosts, showFleaSellers, setPuppy, npcs, KEEPER_BODY } from "./npcs.js";
 import { makeActor, makeHero, upgradeActors, SHIRTS } from "./actors.js";
-import { heroDef, loadBody, bodyModel, loadTown } from "./bodies.js";
+import { heroDef, loadBody, bodyModel, loadTown, PARENTS, TOWN } from "./bodies.js";
 import { Batch, GEO, vcMat } from "./batch.js";
 import { Input, initInput, pollInput } from "./input.js";
 import { S, on, save, startDay, clockText } from "./state.js";
-import { settings } from "./save.js";
+import { settings, store } from "./save.js";
 import { HOUSES, SPOTS, ROADS, START, TREEHOUSE, house, yard, cul as culArea } from "./town.js";
 import { h, btn, panel, toast, anyPanel, blocking, closeTop, closeAll } from "./ui.js";
 import { loadAudio, unlockAudio, Music, speak, sfx } from "./audio.js";
@@ -73,22 +73,37 @@ const PR = Math.min(window.devicePixelRatio || 1, MOBILE ? 1.3 : 1.5);
 const STEPS = [   // [pixel ratio, finishing pass, grass, shadow map every n frames (0 = no shadows)]
   [PR, true, 1, 2], [PR, false, 1, 2], [Math.min(PR, 1), false, 0.7, 2], [0.85, false, 0.45, 3], [0.72, false, 0.25, 4], [0.62, false, 0.12, 0]
 ];
-const AQ = { i: GFX === "fancy" ? 0 : GFX === "fast" ? 4 : MOBILE ? 2 : 1, auto: GFX === "auto", t: 0, sum: 0, n: 0, fell: false };
+const KEPT = GFX === "auto" && Number.isInteger(settings().gfxStep) ? clamp(settings().gfxStep, MOBILE ? 1 : 0, 5) : null;
+const AQ = { i: GFX === "fancy" ? 0 : GFX === "fast" ? 4 : KEPT ?? (MOBILE ? 2 : 1), auto: GFX === "auto", t: 0, f: [], good: 0, need: KEPT === null ? 2 : 30, fell: false, fps: 0, steps: 6 };
 let post = null;
 function setStep(i) {
   AQ.i = i; const [pr, fx, grass, sh] = STEPS[i];
-  G.prCap = pr; grassLevel(GFX === "fast" ? 0 : grass); LOOK.shadowEvery = sh || 2; if (!sh) dropShadows();
+  G.prCap = pr; grassLevel(GFX === "fast" ? 0 : grass); LOOK.shadowEvery = (sh || 2) + (MOBILE ? 1 : 0); if (!sh) dropShadows();
   if (fx && !post) { try { post = makePost(renderer); } catch (e) { console.warn("[Summer Cash Dash] finishing pass off: " + e.message); } }
   G.fx = fx && !!post; resize();
 }
-function autoQuality(dt) {
-  if (!AQ.auto || !G.playing || G.noRender || document.hidden) return;
-  AQ.t += dt; if (AQ.t < 5) return;
-  AQ.sum += dt; AQ.n++;
-  if (AQ.sum < 3) return;
-  const fps = AQ.n / AQ.sum; AQ.sum = AQ.n = 0;
-  if (fps < 27 && AQ.i < STEPS.length - 1) { AQ.fell = true; setStep(AQ.i + 1); AQ.t = 3; }
-  else if (fps > 54 && !AQ.fell && AQ.i > 0) { setStep(AQ.i - 1); AQ.t = 3; }
+// Every 2 s: the usual frame time (the median, so a hiccup while a neighbour loads doesn't count). Too slow = a lighter
+// step (two when it's really slow); smooth for a while = a nicer one. The step it settles on is remembered (gfxStep).
+// 2026-12-22 (user: "a bit heavy and slow and she has an ipad"): it used to act only under 27 a second.
+const SLOW = MOBILE ? 46 : 34;
+function autoQuality() {
+  const t = performance.now(), ms = t - (AQ.last || t); AQ.last = t;
+  if (!G.playing || G.noRender || G.covered || document.hidden || ms > 400) { AQ.f.length = 0; return; }
+  if (ms > 0) AQ.f.push(ms);
+  AQ.t += ms / 1000; if (AQ.t < 2 || AQ.f.length < 12) return;
+  const f = AQ.f.sort((x, y) => x - y), fps = 1000 / f[f.length >> 1]; AQ.t = 0; AQ.f = []; AQ.fps = fps;
+  if (!AQ.auto || (AQ.wait = (AQ.wait || 0) + 1) < 2) return;   // (the first look after a change is still settling)
+  const last = STEPS.length - 1, thirty = (v) => v > 27 && v < 33;
+  if (settings().gfxCap) { if (thirty(fps)) return; if (fps > 40) { delete settings().gfxCap; store(); } }
+  if (fps < SLOW) {
+    AQ.good = 0; if (AQ.from === undefined) { AQ.from = AQ.i; AQ.was = fps; }
+    if (AQ.i < last) { AQ.fell = true; AQ.wait = 0; setStep(Math.min(last, AQ.i + (fps < 24 ? 2 : 1))); }
+    // still exactly 30 at the lightest: the tablet itself holds it there (iPad Low Power Mode), so keep the nicer picture
+    else if (thirty(fps) && thirty(AQ.was)) { AQ.auto = false; setStep(AQ.from); settings().gfxStep = AQ.from; settings().gfxCap = true; store(); return; }
+    else return;
+  } else if (fps > 56 && !AQ.fell && AQ.i > (MOBILE ? 1 : 0) && ++AQ.good >= AQ.need) { AQ.good = AQ.wait = 0; setStep(AQ.i - 1); }
+  else return;
+  settings().gfxStep = AQ.i; store();
 }
 const draw = (sc, cam) => { if (G.fx && post) post.render(sc, cam); else renderer.render(sc, cam); };
 const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 330);
@@ -112,6 +127,8 @@ initStreets();
 
 // ---------------------------------------------------------------- the player + rides
 let player = null;
+// who should be themselves first: your cousin, Grandma, Mom and Dad, then the shopkeepers
+const homeFirst = () => [S.cousin && S.cousin.id + "_t", "elder_f_t", PARENTS.mom, PARENTS.dad, ...Object.values(KEEPER_BODY)].filter((id) => TOWN[id]);
 const rides = {};
 function makePlayer() {
   if (player) scene.remove(player.root);
@@ -641,7 +658,7 @@ async function startGame() {
   // the people wearing it are stand-in figures.
   if (!G.townLoading) {
     G.townLoading = true;
-    loadTown(upgradeActors, ["elder_f_t", ...Object.values(KEEPER_BODY)]);
+    loadTown(upgradeActors, homeFirst());
     // the Meshy vehicles (~10 MB) alongside: a ride the kid owns first
     const mine = S.dreamsOwned.includes("bike") ? ["golfcart", "ebike"] : ["golfcart"];   // everyone has the cart
     loadStreets(mine, (id) => { meshyRide(id); syncRides(); });
@@ -666,7 +683,7 @@ async function startVisit(w) {
   try { await loadBody(S.hero); } catch (e) { console.warn("character:", e.message); }
   G.cart = null; G.driving = false;   // your own cart, parked beside your cousin's (cousinCart)
   makePlayer();
-  if (!G.townLoading) { G.townLoading = true; loadTown(upgradeActors, ["elder_f_t", ...Object.values(KEEPER_BODY)]); loadStreets(["golfcart"], (id) => { meshyRide(id); syncRides(); }); }
+  if (!G.townLoading) { G.townLoading = true; loadTown(upgradeActors, homeFirst()); loadStreets(["golfcart"], (id) => { meshyRide(id); syncRides(); }); }
   if (!G.cart) syncRides();
   G.pos.x = S.pos.x; G.pos.z = S.pos.z; G.yaw = S.pos.yaw || 0; G.camYaw = G.yaw + Math.PI;
   G.playing = true; G.playSecs = 0;
@@ -769,7 +786,7 @@ function frame(now) {
   updateWorld(dt, camera);
   updateDucks(dt, camera);
   followSun(world.sunDir, G.pos.x, G.pos.z, dt);
-  autoQuality(dt);
+  autoQuality();
   if (!G.noRender && !G.covered) {   // (covered: the laptop's screen fills everything)
     if(visitingShop())drawVisit(renderer,camera.aspect);
     else draw(scene, camera);

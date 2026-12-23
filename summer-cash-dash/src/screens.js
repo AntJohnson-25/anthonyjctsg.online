@@ -498,8 +498,9 @@ export function grownups() {
       h("p", { class: "fine" }, "Sprout Invest (teens, 13) and Bidaroo are pretend. With this on, every trade and listing shows a \"Grown-up says OK\" button."));
     const gfx = st.gfx || "auto";
     b.append(h("h3", null, "Graphics"), h("div", { class: "row wrap" }, [["auto", "Auto"], ["fancy", "Fancy (shadows)"], ["fast", "Fast (older tablets)"]].map(([k, label]) =>
-      btn(label, () => { if (gfx === k) return; st.gfx = k; store(); if (S) save(); location.reload(); }, { cls: "sm" + (gfx === k ? " sel" : "") }))),
-      h("p", { class: "fine" }, "Changing this reloads the game (your save is kept). Auto turns the shadows off by itself on a slow device."));
+      btn(label, () => { if (gfx === k) return; st.gfx = k; delete st.gfxStep; store(); if (S) save(); location.reload(); }, { cls: "sm" + (gfx === k ? " sel" : "") }))),
+      h("p", { class: "fine" }, "Changing this reloads the game (your save is kept). Auto makes the picture lighter by itself on a slow device, and remembers it."));
+    { const Q = G.quality; if (Q && Q.fps) b.append(h("p", { class: "fine" }, `This device right now: ${Math.round(Q.fps)} frames a second, picture level ${Q.steps - Q.i} of ${Q.steps}.`)); }
     b.append(h("h3", null, "Usual jar split (spend / save / give)"), h("div", { class: "row wrap" }, [[70, 20, 10], [60, 30, 10], [50, 40, 10], [50, 30, 20], [80, 10, 10]].map((s) => btn(s.join(" / "), () => { st.split = s; store(); draw(); }, { cls: "sm" + (st.split.join() === s.join() ? " sel" : "") }))));
     if (S) b.append(h("h3", null, "This player: " + S.name), h("div", { class: "row wrap" },
       btn("Helper mode: " + (S.helper ? "on" : "off"), () => { S.helper = !S.helper; save(); draw(); }, { cls: "sm" + (S.helper ? " sel" : "") })),

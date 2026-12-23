@@ -56,7 +56,8 @@ export async function loadTown(onEach, first = []) {
   const order = [...new Set([...first, ...Object.keys(TOWN)])];
   for (const id of order) {
     try { await loadBody(id); onEach(id); } catch (e) { console.warn("[Summer Cash Dash] townsfolk " + id + ": " + e.message); }
-    await new Promise((r) => setTimeout(r, 120));   // let a frame or two through between bodies
+    // let a frame or two through between bodies; on a tablet the strangers come slower (each one is a hiccup)
+    await new Promise((r) => setTimeout(r, !MOBILE ? 120 : first.includes(id) ? 60 : 350));
   }
 }
 const LOOPS = new Set(["m_idle", "m_walk", "m_run", "f_idle", "f_walk", "f_run", "dance_hiphop", "kneel", "bartend",
@@ -222,6 +223,8 @@ export class Body {
     this.M = M; this.sex = sex;
     this.body = new THREE.Group();
     this.body.scale.setScalar(height / M.headY);
+    // (hidden, or far away: don't work out where 65 bones are for nobody to see; 40-odd people did, every frame)
+    this.body.updateMatrixWorld = function (f) { if (this.visible && (!this.parent || this.parent.visible)) THREE.Object3D.prototype.updateMatrixWorld.call(this, f); };
     this.bones = M.D.bones.map((b) => { const bone = new THREE.Bone(); bone.name = b.name; bone.position.fromArray(b.p); bone.quaternion.fromArray(b.q); bone.scale.fromArray(b.s); return bone; });
     M.D.bones.forEach((b, i) => (b.parent >= 0 ? this.bones[b.parent] : this.body).add(this.bones[i]));
     this.mesh = new THREE.SkinnedMesh(M.geo, M.mats);

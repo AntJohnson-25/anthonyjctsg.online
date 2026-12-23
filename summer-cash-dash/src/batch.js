@@ -5,6 +5,7 @@
 // the parts of town that are off screen.
 import * as THREE from "three";
 import { townMaterial, leafMaterial } from "./look.js";
+import { MOBILE } from "./ctx.js";
 
 export const GEO = {
   box: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),          // origin at the bottom centre
@@ -27,7 +28,7 @@ export const GEO = {
 // Leaf clumps: a smooth, lumpy ball. Shared corners (162 of them) with their own smooth normals: rounder than the old
 // faceted one and fewer points to draw. The leaf material (look.js) bites its outline into leaves.
 GEO.leaf = (() => {
-  const src = new THREE.IcosahedronGeometry(1, 2).attributes.position, v = new THREE.Vector3(), n = new THREE.Vector3();
+  const src = new THREE.IcosahedronGeometry(1, MOBILE ? 1 : 2).attributes.position, v = new THREE.Vector3(), n = new THREE.Vector3();
   const seen = new Map(), pos = [], nor = [], idx = [];
   const lump = (d) => 1 + 0.15 * Math.sin(d.x * 5.1 + d.y * 3.7) * Math.cos(d.z * 4.3 - d.y * 2.1) + 0.05 * Math.sin(d.x * 11 + d.z * 9);
   for (let i = 0; i < src.count; i++) {

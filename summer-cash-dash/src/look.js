@@ -7,6 +7,7 @@
 // Quality: "fancy" (standard materials + sun shadows) or "fast" (Lambert, no shadows). Grown-ups pick it; "auto"
 // starts fancy and drops to fast if the frame rate stays low.
 import * as THREE from "three";
+import { MOBILE } from "./ctx.js";
 
 export const LOOK = { q: "fancy", renderer: null, sun: null, dome: null, grass: null, time: { value: 0 }, post: null,
   // what every shader shares (2026-12-22): the sky's two colours, the sun, how dark it is, how wet the ground is, clouds
@@ -293,7 +294,7 @@ export function setupSun(sun, scene) {
   // the shadow map is drawn every other frame (followSun): half the cost of the sun's shadows on a slow tablet
   if (LOOK.renderer) LOOK.renderer.shadowMap.autoUpdate = false;
 }
-const SHADOW_MAP = 1536, SHADOW_R = 28;
+const SHADOW_MAP = MOBILE ? 1024 : 1536, SHADOW_R = MOBILE ? 21 : 28;   // (a tablet: a smaller square round you, the same sharpness)
 LOOK.shadowEvery = 2;
 let shadowTick = 0;
 const _d = new THREE.Vector3();

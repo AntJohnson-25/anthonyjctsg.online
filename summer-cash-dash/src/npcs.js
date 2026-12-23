@@ -6,7 +6,7 @@ import { avoid, addVehicles, clearAhead } from "./solid.js";
 import { navStep } from "./nav.js";
 import { Batch, GEO, vcMat } from "./batch.js";
 import { ROADS, HOUSES, NEIGHBORS, house } from "./town.js";
-import { G } from "./ctx.js";
+import { G, MOBILE } from "./ctx.js";
 import { rand, pick } from "./util.js";
 import { ADULTS, TOWN } from "./bodies.js";
 
@@ -419,9 +419,9 @@ export function updateNpcs(dt) {
   // hide far-away people
   const cx = G.camera.position.x, cz = G.camera.position.z;
   for (const a of all) {
-    const p = a.root.position, far = (p.x - cx) ** 2 + (p.z - cz) ** 2 > (G.townShut ? 0 : 55 * 55);
+    const p = a.root.position, far = (p.x - cx) ** 2 + (p.z - cz) ** 2 > (G.townShut ? 0 : MOBILE ? 40 * 40 : 55 * 55);
     if (a.root.userData.hide !== far) { a.root.userData.hide = far; a.body.visible = !far; }
-    if (a.mesh) { const sh = (p.x - G.pos.x) ** 2 + (p.z - G.pos.z) ** 2 < 20 * 20; if (a.mesh.castShadow !== sh) a.mesh.castShadow = sh; }   // (a crowd's shadows cost more than the crowd)
+    if (a.mesh) { const sh = (p.x - G.pos.x) ** 2 + (p.z - G.pos.z) ** 2 < (MOBILE ? 12 * 12 : 20 * 20); if (a.mesh.castShadow !== sh) a.mesh.castShadow = sh; }   // (a crowd's shadows cost more than the crowd)
   }
 }
 export { HOUSES };

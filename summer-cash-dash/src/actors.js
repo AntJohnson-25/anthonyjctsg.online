@@ -177,7 +177,13 @@ function attachBody(a, def, M) {
   a.root.add(b.body);
   a.body = b.body; a.hero = b; a.mesh = b.mesh; a.height = def.h; a.bodyId = def.id;
   a.update = (dt, speed = 0) => {
-    if (b.body.visible) b.update(dt, speed);    // hidden far away: no point posing it
+    if (b.body.visible) {   // hidden far away: no point posing it
+      // somebody standing still a way off breathes at a third of the frames (you can't see it; it adds up in a crowd)
+      const c = G3.camera && G3.camera.position, p = a.root.position;
+      const slow = c && speed < 0.15 && !a.root.userData.me && !b.shot && !b.held && (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > 196;
+      a.owed = (a.owed || 0) + dt; a.tick = ((a.tick || 0) + 1) % 3;
+      if (!slow || !a.tick) { b.update(a.owed, speed); a.owed = 0; }
+    } else a.owed = 0;
     if (a.emoteS) {
       a.emoteT -= dt;
       a.emoteS.position.y = a.height + 0.55 + Math.max(0, 0.3 - (2.2 - a.emoteT) * 0.6);
