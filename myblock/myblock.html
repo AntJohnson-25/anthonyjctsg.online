@@ -9,14 +9,14 @@
 <meta property="og:title" content="My Block">
 <meta property="og:description" content="A third-person street war: pack the duffles, get them home, take the block.">
 <meta property="og:image" content="https://anthonyjctsg.online/myblock_thumbnail.jpg">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 <!-- arcade SEO tags (anthonyjctsg.online) -->
 <link rel="canonical" href="https://anthonyjctsg.online/myblock/myblock.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AnthonyJCTSG Games">
 <meta property="og:url" content="https://anthonyjctsg.online/myblock/myblock.html">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoGame", "name": "My Block", "url": "https://anthonyjctsg.online/myblock/myblock.html", "image": "https://anthonyjctsg.online/myblock_thumbnail.jpg", "description": "A third-person street war. Lead Alex's crew through a gloomy, run-down block: in Turf, pack silver-wrapped bricks into duffle bags at abandoned houses and carry them home while rivals try to take them. Fight with guns, punches, kicks and a flying shoulder throw, hide behind highway barriers, mind the burning barrels, and search the fallen. Plays on keyboard, mouse or touch.", "genre": ["Action", "Shooter", "Third-person"], "author": {"@type": "Person", "@id": "https://anthonyjctsg.com/#person", "name": "Anthony C Johnson", "url": "https://anthonyjctsg.com/"}, "gamePlatform": "Web Browser", "applicationCategory": "Game", "operatingSystem": "Any", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "isPartOf": {"@type": "WebSite", "@id": "https://anthonyjctsg.online/#website", "name": "AnthonyJCTSG Games", "url": "https://anthonyjctsg.online/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoGame", "name": "My Block", "url": "https://anthonyjctsg.online/myblock/myblock.html", "image": "https://anthonyjctsg.online/myblock_thumbnail.jpg", "description": "A third-person street war. Lead Alex's crew through a gloomy, run-down block: in Turf, pack silver-wrapped bricks into duffle bags at abandoned houses and carry them home while rivals try to take them. Fight with guns, punches, kicks and a flying shoulder throw, hide behind highway barriers, mind the burning barrels, and search the fallen. Plays with keyboard and mouse, an Xbox or PlayStation controller, or touch.", "genre": ["Action", "Shooter", "Third-person"], "author": {"@type": "Person", "@id": "https://anthonyjctsg.com/#person", "name": "Anthony C Johnson", "url": "https://anthonyjctsg.com/"}, "gamePlatform": "Web Browser", "applicationCategory": "Game", "operatingSystem": "Any", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "isPartOf": {"@type": "WebSite", "@id": "https://anthonyjctsg.online/#website", "name": "AnthonyJCTSG Games", "url": "https://anthonyjctsg.online/"}}</script>
 </head>
 <body>
 <h1 style="position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0">My Block: free browser game</h1>
@@ -169,6 +169,9 @@
     <div class="row"><span data-t="sfx"></span><input type="range" id="pSfx" min="0" max="1" step="0.05"></div>
     <div class="row"><span data-t="sens"></span><input type="range" id="pSens" min="0.3" max="3" step="0.05"></div>
     <div class="row"><span data-t="turn"></span><input type="range" id="pTurn" min="0.4" max="2" step="0.05"></div>
+    <div class="row"><span data-t="padSens"></span><input type="range" id="pPadSens" min="0.4" max="2" step="0.1"></div>
+    <div class="row"><span data-t="padAssist"></span><button type="button" id="pAssist"></button></div>
+    <div class="row"><span data-t="padBuzz"></span><button type="button" id="pBuzz"></button></div>
     <div class="row"><span data-t="graphics"></span><button type="button" id="pQuality"></button></div>
     <div class="row"><span data-t="sound"></span><button type="button" id="pSound"></button></div>
     <div class="row"><span data-t="invert"></span><button type="button" id="pInvert"></button></div>
@@ -195,10 +198,12 @@
     <h2 data-t="controls"></h2>
     <div class="ctl-tabs" id="ctlTabs">
       <button type="button" data-v="kb" data-t="ctlKeys"></button>
+      <button type="button" data-v="pad" data-t="ctlPad"></button>
       <button type="button" data-v="touch" data-t="ctlTouch"></button>
     </div>
     <div class="ctl-body" id="ctlBody"></div>
     <button type="button" id="ctlBack" class="big" data-t="back"></button>
+    <div class="credits" data-t="credits"></div>
   </div>
 </div>
 
@@ -220,12 +225,12 @@
 /* The game's scripts, in order. They download in parallel and each one is
    retried if the network drops it; then they run in this order (from Bladed). */
 (function () {
-  var FILES = ["vendor/three.min.js", "src/util.js?v=9", "src/strings.js?v=9", "src/map.js?v=9",
-    "src/world.js?v=9", "src/navdata.js?v=9", "src/nav.js?v=9", "src/weapons.js?v=9", "src/sim.js?v=9",
-    "src/chars/clips.js?v=9", "src/chars/roster.js?v=9", "src/chars/alex.js?v=9", "src/chars/Ch15.js?v=9", "src/chars/Ch35.js?v=9",
-    "src/chars/Warzombie_F_Pedroso.js?v=9", "src/chars/Zombiegirl_W_Kurniawan.js?v=9",
-    "src/chars/Girlscout_T_Masuyama.js?v=9", "src/chars/Whiteclown_N_Hallin.js?v=9", "src/chars/Pumpkinhulk_L_Shaw.js?v=9",
-    "src/logo.js?v=9", "src/models.js?v=9", "src/view.js?v=9", "src/audio.js?v=9", "src/input.js?v=9", "src/hud.js?v=9", "src/killcam.js?v=9", "src/main.js?v=9"];
+  var FILES = ["vendor/three-r188.min.js", "src/util.js?v=33", "src/strings.js?v=33", "src/map.js?v=33",
+    "src/world.js?v=33", "src/navdata.js?v=33", "src/nav.js?v=33", "src/weapons.js?v=33", "src/sim.js?v=33",
+    "src/chars/clips.js?v=33", "src/chars/roster.js?v=33", "src/chars/alex.js?v=33", "src/chars/Ch15.js?v=33", "src/chars/Ch35.js?v=33",
+    "src/chars/Warzombie_F_Pedroso.js?v=33", "src/chars/Zombiegirl_W_Kurniawan.js?v=33",
+    "src/chars/Girlscout_T_Masuyama.js?v=33", "src/chars/Whiteclown_N_Hallin.js?v=33", "src/chars/Pumpkinhulk_L_Shaw.js?v=33",
+    "src/logo.js?v=33", "src/textures.js?v=33", "src/lights.js?v=33", "src/lightvol.js?v=33", "src/guns.js?v=33", "src/props.js?v=33", "src/lods.js?v=33", "src/gfx.js?v=33", "src/fx.js?v=33", "src/models.js?v=33", "src/view.js?v=33", "src/gunsfx.js?v=33", "src/audio.js?v=33", "src/input.js?v=33", "src/pad.js?v=33", "src/hud.js?v=33", "src/killcam.js?v=33", "src/main.js?v=33"];
   function fail(src) {
     var el = document.getElementById("err");
     el.hidden = false;

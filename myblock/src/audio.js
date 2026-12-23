@@ -44,6 +44,7 @@ globalThis.SP = globalThis.SP || {};
         music = ctx.createGain(); music.gain.value = 0; music.connect(master);
         noiseBuf = makeNoise(ctx.sampleRate, 2);
         renderAll();
+        loadTakes();
         loadSamples();
         ambience();
         musicInit();
@@ -248,6 +249,10 @@ globalThis.SP = globalThis.SP || {};
     melee: { len: 0.3, f: function (c, o) { nz(c, o, 0, 0.18, "bandpass", 500, 1600, 1.2, 0.03, 0.3, 0.05); } },
     smack: { len: 0.25, f: function (c, o) { nz(c, o, 0, 0.1, "lowpass", 800, 250, 0.8, 0.001, 1, 0.025); osc(c, o, 0, "sine", 140, 70, 0.1, 0.6, 0.03); } },
     throw: { len: 0.4, f: function (c, o) { osc(c, o, 0, "sine", 2900, 0, 0.08, 0.12, 0.02); nz(c, o, 0.12, 0.25, "bandpass", 500, 1500, 1.2, 0.03, 0.25, 0.06); } },
+    // Spent brass on the pavement, a shotgun hull (plastic, duller), and thunder rolling over the block.
+    brass: { len: 0.45, f: function (c, o) { const f = 4200 + Math.random() * 2200; [0, 0.09 + Math.random() * 0.03, 0.16 + Math.random() * 0.04].forEach(function (t, i) { osc(c, o, t, "sine", f * (1 + i * 0.04), 0, 0.1, 0.16 / (1 + i), 0.018); osc(c, o, t, "sine", f * 1.52, 0, 0.06, 0.08 / (1 + i), 0.01); }); } },
+    hull: { len: 0.3, f: function (c, o) { [0, 0.1].forEach(function (t, i) { nz(c, o, t, 0.04, "bandpass", 1500, 1100, 3, 0.001, 0.3 / (1 + i), 0.012); }); } },
+    thunder: { len: 5, f: function (c, o) { nz(c, o, 0, 0.5, "lowpass", 900, 200, 0.7, 0.03, 0.5, 0.14); for (let k = 0; k < 6; k++) nz(c, o, 0.15 + k * 0.5 + Math.random() * 0.3, 1.4, "lowpass", 260 - k * 25, 70, 0.7, 0.15, 0.6 / (1 + k * 0.45), 0.5); } },
     bounce: { len: 0.3, f: function (c, o) { const f = 2400 + Math.random() * 800; osc(c, o, 0, "sine", f, 0, 0.2, 0.25, 0.04); nz(c, o, 0, 0.04, "bandpass", 2000, 0, 2, 0.001, 0.3, 0.01); } },
     pickup: { len: 0.35, f: function (c, o) { nz(c, o, 0, 0.12, "bandpass", 1100, 700, 1, 0.02, 0.15, 0.04); clack(c, o, 0.1, 1700, 0.3, 0.5); } },
     capture: { len: 0.6, f: function (c, o) { osc(c, o, 0, "sine", 330, 0, 0.2, 0.18, 0.08); osc(c, o, 0.16, "sine", 495, 0, 0.35, 0.16, 0.12); } },
@@ -284,6 +289,27 @@ globalThis.SP = globalThis.SP || {};
     Object.keys(ZOMBIE).forEach(function (k) { add(k, k === "groan" ? 5 : 3, ZOMBIE[k].len, ZOMBIE[k].f, 0.8); });
     return Promise.all(jobs).catch(function () { /* a browser without OfflineAudioContext: silence */ });
   }
+  // The recordings built into the game (gunsfx.js: Run It Up's guns and reloads), brought to an even level.
+  const TAKES = {};        // name -> [AudioBuffer]
+  A.takes = TAKES;
+  function loadTakes() {
+    const D = SP.SFXDATA || {};
+    Object.keys(D).forEach(function (name) {
+      const peak = name.indexOf("_") > 0 ? 0.6 : 0.95;
+      D[name].forEach(function (s) {
+        const r = atob(s), a = new Uint8Array(r.length);
+        for (let i = 0; i < r.length; i++) a[i] = r.charCodeAt(i);
+        ctx.decodeAudioData(a.buffer, function (b) {
+          let pk = 0;
+          for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i])); }
+          if (pk > 0.01) for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= peak / pk; }
+          (TAKES[name] = TAKES[name] || []).push(b);
+        }, function () { /* skip a bad one: the synth covers it */ });
+      });
+    });
+    SP.SFXDATA = null;
+  }
+  const lastTake = {};
   // sounds/sounds.json: { "rifle": ["rifle-1.wav", "rifle-2.wav"], "boom": [...], ... }
   function loadSamples() {
     fetch("sounds/sounds.json").then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (map) {
@@ -296,8 +322,12 @@ globalThis.SP = globalThis.SP || {};
     }).catch(function () { /* no sounds folder: synthesized only */ });
   }
   function bufferFor(name) {
-    const L = SAMPLES[name] && SAMPLES[name].length ? SAMPLES[name] : BUF[name];
-    return L && L.length ? L[(Math.random() * L.length) | 0] : null;
+    const L = SAMPLES[name] && SAMPLES[name].length ? SAMPLES[name] : TAKES[name] && TAKES[name].length ? TAKES[name] : BUF[name];
+    if (!L || !L.length) return null;
+    let i = (Math.random() * L.length) | 0;
+    if (L.length > 1 && i === lastTake[name]) i = (i + 1) % L.length;      // never the same take twice running
+    lastTake[name] = i;
+    return L[i];
   }
 
   // ------------------------------------------------------------------ playing
@@ -349,11 +379,16 @@ globalThis.SP = globalThis.SP || {};
 
   // A gunshot. mine: you fired it (closer, drier, centred).
   const GUN_SND = ["pistol", "rifle", "shotgun", "marksman", "rpg", "throw"];
-  A.gun = function (w, x, y, z, mine) {
-    const name = GUN_SND[w] || "rifle";
+  // ak: the Iron side's rifle. The marksman rifle has no recording of its own: the AK's (much the same round), slower and deeper.
+  A.gun = function (w, x, y, z, mine, ak) {
+    let name = GUN_SND[w] || "rifle", rate = 1;
+    if (TAKES.ak && w === 1 && ak) name = "ak";
+    if (TAKES.ak && w === 3 && !SAMPLES.marksman) { name = "ak"; rate = 0.8; }
+    // The blast was recorded on its own: work the pump after it.
+    if (w === 2 && TAKES.s_rack && !SAMPLES.shotgun) emit("s_rack", mine ? undefined : x, y, z, { vol: mine ? 0.5 : 0.55, far: 0.12, delay: 0.26, travel: false });
     // Guns were drowning the soundtrack (2026-10-17): about 40% quieter than before.
-    if (mine) emit(name, undefined, 0, 0, { vol: w === 5 ? 0.4 : 0.8, wet: 0.45 });
-    else emit(name, x, y, z, { vol: w === 5 ? 0.35 : 1.2, far: w === 5 ? 0.2 : 1 });
+    if (mine) emit(name, undefined, 0, 0, { vol: w === 5 ? 0.4 : 0.8, wet: 0.45, rate: rate });
+    else emit(name, x, y, z, { vol: w === 5 ? 0.35 : 1.2, far: w === 5 ? 0.2 : 1, rate: rate });
   };
   // Reload foley, timed across the reload (fractions of its length).
   const RELOAD = {
@@ -364,10 +399,16 @@ globalThis.SP = globalThis.SP || {};
     4: [[0.2, "tube"], [0.75, "magin"]]
   };
   A.reload = function (w, secs, x, y, z, mine) {
+    // Recorded parts where there are some: pistol, rifles, and the shotgun's shells and pump.
+    const fam = w === 0 ? "p_" : w === 1 || w === 3 ? "r_" : w === 2 ? "s_" : "";
+    const real = { magout: "out", magin: "in", slide: "rack", bolt: "rack", shell: "in", pump: "rack" };
     (RELOAD[w] || []).forEach(function (s) {
-      emit(s[1], mine ? undefined : x, y, z, { vol: mine ? 0.55 : 0.6, far: 0.15, delay: s[0] * secs, travel: false });
+      const k = fam + real[s[1]];
+      emit(TAKES[k] && !SAMPLES[s[1]] ? k : s[1], mine ? undefined : x, y, z, { vol: mine ? 0.55 : 0.6, far: 0.15, delay: s[0] * secs, travel: false });
     });
   };
+  A.brass = function (x, y, z, kind) { emit(kind === 2 || kind === "mag" ? "hull" : "brass", x, y, z, { vol: 0.22, far: 0.02, travel: false, wet: 0.1 }); };
+  A.thunder = function (delay, k) { emit("thunder", undefined, 0, 0, { vol: Math.min(0.5, 0.2 + k * 1.6), delay: delay, wet: 0.3 }); };
   // A round passing close: rifles crack (supersonic), pistols and buckshot whizz.
   A.flyby = function (w, x, y, z, miss) {
     const sup = w === 1 || w === 3;

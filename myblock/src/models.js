@@ -15,7 +15,7 @@ globalThis.SP = globalThis.SP || {};
 (function (SP) {
   "use strict";
   const THREE = globalThis.THREE;
-  const U = SP.U, WP = SP.WEAPONS;
+  const U = SP.U, WP = SP.WEAPONS, X = SP.GFX;
   const Mo = {};
   let V = null;
   const HEAD_M = 1.76;          // every body is scaled so its head top is here
@@ -71,6 +71,17 @@ globalThis.SP = globalThis.SP || {};
     D.groups.forEach(function (count, m) { geo.addGroup(start, count, m); start += count; });
     geo.computeBoundingSphere();
     M.geo = geo;
+    // Lighter versions (lods.js): the same vertices, fewer triangles. [full, mid, far]
+    M.lod = [geo].concat(((SP.LODS && SP.LODS[id]) || []).map(function (L) {
+      const g = new THREE.BufferGeometry(), r = atob(L.i), u = new Uint8Array(r.length);
+      for (let i = 0; i < r.length; i++) u[i] = r.charCodeAt(i);
+      for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
+      g.setIndex(new THREE.BufferAttribute(D.wideIndex ? new Uint32Array(u.buffer) : new Uint16Array(u.buffer), 1));
+      let at = 0; L.g.forEach(function (c, m) { g.addGroup(at, c, m); at += c; });
+      g.boundingSphere = geo.boundingSphere;
+      return g;
+    }));
+    while (M.lod.length < 3) M.lod.push(M.lod[M.lod.length - 1]);
     M.tex = D.materials.map(function (m) {
       const t = {};
       Object.keys(m.tex).forEach(function (slot) {
@@ -149,7 +160,8 @@ globalThis.SP = globalThis.SP || {};
     if (!M.mats) {
       M.mats = M.tex.map(function (t) {
         const m = new THREE.MeshStandardMaterial({ map: t.map || null, normalMap: t.normalMap || null,
-          roughness: 0.82, metalness: 0.05, vertexColors: !!M.D.colors });
+          roughness: 0.74, metalness: 0.04, vertexColors: !!M.D.colors });
+        X.patch(m, { rim: 1, off: 0.05 });
         if (t.alphaMap) { m.alphaMap = t.alphaMap; m.alphaTest = 0.5; m.side = THREE.DoubleSide; }
         return m;
       });
@@ -202,16 +214,61 @@ globalThis.SP = globalThis.SP || {};
 
   // ------------------------------------------------------------------ guns
   // Guns in metres. Origin = where the right fist closes on the grip; the bore
-  // runs along +x; +y is the top of the gun. userData.muzzle = the barrel tip.
+  // runs along +x; +y is the top of the gun. userData.muzzle = the barrel tip,
+  // userData.port = where the brass comes out, userData.part = the moving parts.
   const gunMats = {};
   function gmat(c, r, m) {
     const k = c + "/" + r + "/" + m;
-    return gunMats[k] || (gunMats[k] = new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m }));
+    return gunMats[k] || (gunMats[k] = X.patch(new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m }), { rim: 1, off: 0.1 }));
   }
-  function gunMesh(w, scale) {
+  // The real ones (guns.js): the grip point, the parts that move, and how the brass leaves.
+  const REAL = {
+    pistol: { grip: [-0.052, -0.034], port: [0.03, 0.035], move: { slide: "slide", mag: "mag" }, rough: 0.4 },
+    rifle: { grip: [-0.137, -0.05], port: [-0.03, 0.045], move: { bolt: "bolt", mag: "mag", charginghandle: "charge" }, rough: 0.5 },
+    ak: { grip: [-0.122, -0.052], port: [0.0, 0.035], move: { bolt: "bolt", mag: "mag" }, rough: 0.5 },
+    shotgun: { grip: [-0.178, -0.004], port: [-0.02, 0.04], move: { foregrip: "pump", bolttilt: "bolt" }, rough: 0.45 },
+    marksman: { grip: [-0.33, -0.062], port: [-0.17, 0.03], move: { bolt: "bolt", mag: "mag" }, rough: 0.5 }
+  };
+  const GEO = {};
+  let gunMat = null, gunPlain = null;
+  function gunGeos(id) {
+    if (GEO[id]) return GEO[id];
+    const D = SP.GUNS[id], R = REAL[id], sets = {}, bytes = function (s) { const r = atob(s), a = new Uint8Array(r.length); for (let i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; };
+    for (const k in D.parts) {
+      const to = R.move[k] || "body", S = sets[to] || (sets[to] = { p: [], c: [] }), p = new Int16Array(bytes(D.parts[k].p).buffer), c = bytes(D.parts[k].c);
+      for (let i = 0; i < p.length; i += 3) S.p.push(p[i] / 20000 - R.grip[0], p[i + 1] / 20000 - R.grip[1], p[i + 2] / 20000);
+      for (let t = 0; t < c.length; t += 3) for (let q = 0; q < 3; q++) S.c.push(Math.pow(c[t] / 255, 2.2) * 0.9 + 0.004, Math.pow(c[t + 1] / 255, 2.2) * 0.9 + 0.004, Math.pow(c[t + 2] / 255, 2.2) * 0.9 + 0.005);
+    }
+    const out = { geo: {}, muzzle: [D.bb[3] - R.grip[0], 0], port: [R.port[0] - R.grip[0], R.port[1] - R.grip[1]] };
+    let ys = 0, n = 0; const b = sets.body.p.concat(sets.slide ? sets.slide.p : []), far = out.muzzle[0] - 0.012;
+    for (let i = 0; i < b.length; i += 3) if (b[i] > far) { ys += b[i + 1]; n++; }
+    out.muzzle[1] = n ? ys / n : 0.05;
+    for (const k in sets) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(sets[k].p, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(sets[k].c, 3));
+      g.computeVertexNormals(); g.computeBoundingSphere();
+      out.geo[k] = g;
+    }
+    D.parts = null;
+    return (GEO[id] = out);
+  }
+  const KIND = ["pistol", "rifle", "shotgun", "marksman"];
+  function realGun(id, scale, plain) {
+    const S = gunGeos(id), g = new THREE.Group(), part = {};
+    if (!gunMat) { gunPlain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 }); gunMat = X.patch(gunPlain.clone(), { rim: 1, off: 0.1 }); }
+    for (const k in S.geo) { const m = new THREE.Mesh(S.geo[k], plain ? gunPlain : gunMat); g.add(m); part[k] = m; }
+    const mz = new THREE.Object3D(), pt = new THREE.Object3D();
+    mz.position.set(S.muzzle[0], S.muzzle[1], 0); pt.position.set(S.port[0], S.port[1], 0.02);
+    g.add(mz); g.add(pt);
+    g.userData = { muzzle: mz, port: pt, part: part, kind: id };
+    if (scale) g.scale.setScalar(scale);
+    return g;
+  }
+  // alt: the Iron side's version (their rifle is an AK). plain: unlit by the block (the wheel's pictures).
+  function gunMesh(w, scale, alt, plain) {
+    if (w <= 3 && SP.GUNS) return realGun(w === 1 && alt ? "ak" : KIND[w], scale, plain);
     const g = new THREE.Group();
-    const black = gmat(0x1b1d20, 0.5, 0.4), poly = gmat(0x2a2c2a, 0.75, 0.1), steel = gmat(0x46494d, 0.35, 0.85),
-      wood = gmat(0x6b4426, 0.6, 0.05), olive = gmat(0x4a5233, 0.7, 0.1), tan = gmat(0x8c7a5a, 0.7, 0.05);
+    const black = gmat(0x1b1d20, 0.5, 0.4), steel = gmat(0x46494d, 0.35, 0.85), wood = gmat(0x6b4426, 0.6, 0.05), olive = gmat(0x4a5233, 0.7, 0.1);
     function box(w_, h, d, x, y, z, m, rz) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(w_, h, d), m);
       b.position.set(x, y, z);
@@ -228,51 +285,6 @@ globalThis.SP = globalThis.SP || {};
     }
     let mx = 0.6, my = 0.055;
     switch (w) {
-      case 0:   // 9mm pistol
-        box(0.19, 0.034, 0.028, 0.06, 0.058, 0, black);            // slide
-        box(0.15, 0.026, 0.026, 0.05, 0.03, 0, poly);              // frame
-        box(0.032, 0.11, 0.028, -0.005, -0.02, 0, poly, -0.25);    // grip
-        box(0.04, 0.008, 0.02, 0.035, 0.008, 0, poly);             // trigger guard
-        mx = 0.158; my = 0.058;
-        break;
-      case 1:   // assault rifle
-        box(0.34, 0.07, 0.045, 0.05, 0.05, 0, black);              // receiver
-        box(0.24, 0.058, 0.052, 0.32, 0.052, 0, poly);             // handguard
-        box(0.24, 0.012, 0.02, 0.32, 0.087, 0, black);             // top rail
-        box(0.26, 0.05, 0.04, -0.28, 0.035, 0, poly, 0.06);        // stock
-        box(0.05, 0.1, 0.045, -0.4, 0.015, 0, poly);               // butt pad
-        box(0.035, 0.09, 0.03, -0.01, -0.02, 0, poly, -0.35);      // pistol grip
-        box(0.05, 0.08, 0.03, 0.12, -0.02, 0, black, -0.1);        // magazine (curved: two pieces)
-        box(0.05, 0.07, 0.03, 0.135, -0.085, 0, black, -0.3);
-        box(0.03, 0.05, 0.014, 0.08, 0.105, 0, black);             // rear sight
-        tube(0.011, 0.18, 0.53, 0.055, steel, 8);                  // barrel
-        box(0.012, 0.05, 0.012, 0.47, 0.09, 0, black);             // front sight post
-        tube(0.016, 0.05, 0.635, 0.055, black, 8);                 // muzzle brake
-        mx = 0.665;
-        break;
-      case 2:   // pump shotgun
-        box(0.2, 0.065, 0.045, 0.06, 0.05, 0, black);              // receiver
-        tube(0.014, 0.5, 0.42, 0.065, steel, 10);                  // barrel
-        tube(0.012, 0.4, 0.37, 0.035, black, 10);                  // tube magazine
-        box(0.16, 0.045, 0.055, 0.33, 0.035, 0, wood);             // pump forend
-        box(0.28, 0.06, 0.04, -0.2, 0.025, 0, wood, 0.12);         // stock
-        box(0.035, 0.085, 0.03, -0.01, -0.015, 0, wood, -0.4);     // grip
-        mx = 0.67; my = 0.065;
-        break;
-      case 3:   // marksman rifle
-        box(0.32, 0.07, 0.045, 0.06, 0.05, 0, black);              // receiver
-        box(0.26, 0.06, 0.05, 0.34, 0.05, 0, tan);                 // handguard
-        tube(0.011, 0.36, 0.64, 0.055, steel, 8);                  // long barrel
-        tube(0.02, 0.07, 0.83, 0.055, black, 8);                   // suppressor-style brake
-        box(0.3, 0.06, 0.042, -0.26, 0.03, 0, tan, 0.05);          // stock
-        box(0.14, 0.03, 0.04, -0.22, 0.075, 0, tan);               // cheek rest
-        box(0.035, 0.09, 0.03, -0.01, -0.02, 0, black, -0.35);     // grip
-        box(0.06, 0.07, 0.03, 0.12, -0.025, 0, black);             // magazine
-        tube(0.022, 0.3, 0.07, 0.13, black, 12);                   // scope tube
-        tube(0.03, 0.05, 0.24, 0.13, black, 12, 0.022);            // objective bell
-        box(0.02, 0.04, 0.02, 0.0, 0.1, 0, black); box(0.02, 0.04, 0.02, 0.14, 0.1, 0, black);   // rings
-        mx = 0.87;
-        break;
       case 4: { // RPG
         tube(0.042, 1.0, 0.12, 0.1, olive, 12);                    // launch tube
         tube(0.04, 0.06, -0.38, 0.1, black, 12, 0.055);            // venturi flare
@@ -296,7 +308,7 @@ globalThis.SP = globalThis.SP || {};
     const muzzle = new THREE.Object3D();
     muzzle.position.set(mx, my, 0);
     g.add(muzzle);
-    g.userData.muzzle = muzzle;
+    g.userData = { muzzle: muzzle, port: muzzle, part: {}, kind: w === 4 ? "rpg" : "frag" };
     g.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
     if (scale) g.scale.setScalar(scale);
     return g;
@@ -319,7 +331,7 @@ globalThis.SP = globalThis.SP || {};
     const cam = new THREE.PerspectiveCamera(20, W / H, 0.01, 50);
     const half = Math.tan(cam.fov * Math.PI / 360);
     Mo._pics = WP.map(function (w) {
-      const g = gunMesh(w.id);
+      const g = gunMesh(w.id, 0, false, true);
       g.rotation.set(0.12, -0.18, 0.04);           // a slight three-quarter turn
       scene.add(g);
       g.updateMatrixWorld(true);
@@ -385,7 +397,7 @@ globalThis.SP = globalThis.SP || {};
     if (c.gunW === w) return;
     if (c.guns[c.gunW]) c.guns[c.gunW].visible = false;
     if (!c.guns[w]) {
-      c.guns[w] = gunMesh(w);
+      c.guns[w] = gunMesh(w, 0, c.iron);
       c.holder.add(c.guns[w]);
       c.guns[w].traverse(function (o) { if (o.isMesh) o.castShadow = Mo.charShadows; });
     }
@@ -416,6 +428,8 @@ globalThis.SP = globalThis.SP || {};
     }
     geo.setAttribute("outlineNormal", new THREE.BufferAttribute(out, 3));
   }
+  function outlineLods(M) { outlineNormals(M.geo); M.lod.forEach(function (g) { g.setAttribute("outlineNormal", M.geo.attributes.outlineNormal); }); }
+  const SHADOW_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   function outlineMaterial() {
     const m = new THREE.MeshBasicMaterial({ color: OUTLINE_COL, side: THREE.BackSide });
     m.userData.thick = { value: 2 };
@@ -464,7 +478,7 @@ globalThis.SP = globalThis.SP || {};
   function armband(c, boneName, color, along) {
     const bi = c.M.BN[boneName];
     if (bi === undefined) return;
-    const m = bandMats[color] || (bandMats[color] = new THREE.MeshStandardMaterial({ color: color, emissive: color, emissiveIntensity: 0.3, roughness: 0.6, side: THREE.DoubleSide }));
+    const m = bandMats[color] || (bandMats[color] = X.patch(new THREE.MeshStandardMaterial({ color: color, emissive: color, emissiveIntensity: 0.55, roughness: 0.6, side: THREE.DoubleSide }), { rim: 1, off: 0.1 }));
     const b = new THREE.Mesh(bandGeo, m);
     b.scale.setScalar(1 / c.M.scale);
     b.position.y = along / c.M.scale;
@@ -493,7 +507,7 @@ globalThis.SP = globalThis.SP || {};
     });
     M.D.bones.forEach(function (b, i) { (b.parent >= 0 ? bones[b.parent] : body).add(bones[i]); });
     const mesh = new THREE.SkinnedMesh(M.geo, materials(M));
-    mesh.castShadow = true;
+    mesh.castShadow = false; mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     body.add(mesh);
     body.updateMatrixWorld(true);
@@ -502,7 +516,8 @@ globalThis.SP = globalThis.SP || {};
       M: M, root: root, body: body, bones: bones, mesh: mesh, q: new Float32Array(M.nb * 4),
       base: null, prev: null, blend: 1, twist: 0, lastAlive: false, dead: null,
       holder: new THREE.Group(), hand: null, guns: {}, gunW: -1,
-      kickT: 9, kick: 0, throwT: 9, hitT: 9, meleeT: 9, swapT: 9, atkT: 9, name: p.name, zombie: !!p.zombie
+      kickT: 9, kick: 0, throwT: 9, hitT: 9, meleeT: 9, swapT: 9, atkT: 9, name: p.name, zombie: !!p.zombie,
+      iron: sim.factions[p.team] === "iron", lod: 0, jolt: 0, joltY: 0, hitClip: null, magOut: false, near: 0
     };
     if (!c.zombie) {
       armband(c, "LeftArm", color, 0.13);
@@ -515,15 +530,19 @@ globalThis.SP = globalThis.SP || {};
     c.tag.position.y = 2.15;
     root.add(c.tag);
     // Outline hull: the same skinned geometry, drawn back faces only.
-    outlineNormals(M.geo);
+    outlineLods(M);
     c.outlineMat = outlineMaterial();
-    c.outline = new THREE.SkinnedMesh(M.geo, c.outlineMat);
+    c.outline = new THREE.SkinnedMesh(M.lod[1], c.outlineMat);
+    // The shadow comes from the light version of the body.
+    c.shadow = new THREE.SkinnedMesh(M.lod[2], SHADOW_ONLY);
+    c.shadow.bind(mesh.skeleton, mesh.bindMatrix); c.shadow.frustumCulled = false; body.add(c.shadow);
     c.outline.bind(mesh.skeleton, mesh.bindMatrix);
     c.outline.frustumCulled = false; c.outline.castShadow = false;
     body.add(c.outline);
     c.marker = marker();
     c.marker.position.y = 2.25; c.marker.visible = false;
     root.add(c.marker);
+    [c.outline, c.shadow, c.tag, c.marker].forEach(function (o) { o.layers.set(2); });      // not in the street's mirror picture
     setBase(c, c.zombie ? "zombie_walk" : "rifle_idle", Math.random() * 2);
     return c;
   }
@@ -714,7 +733,7 @@ globalThis.SP = globalThis.SP || {};
       holdGun(c, "L");
     } else holdGun(c, p.cur === 0 ? "P" : "R");
     c.hitT += dt;
-    if (c.hitT < 0.43 && !busy) { const hr = M.clips.rifle_hit_react; sample(hr, c.hitT, q, 0.65 * Math.min(1, (0.43 - c.hitT) * 6), M.upper); }
+    if (c.hitT < 0.5 && !busy) { const hr = M.clips[c.hitClip] || M.clips.rifle_hit_react; sample(hr, Math.min(c.hitT * 1.15, hr.dur), q, 0.8 * Math.min(1, c.hitT * 22, (0.5 - c.hitT) * 6), M.upper); }
     for (let i = 0; i < M.nb; i++) bones[i].quaternion.fromArray(q, i * 4);
     bones[B.Hips].position.set(M.hipsRest[0], hy, M.hipsRest[2]);
     if (busy) { c.twist = 0; return; }
@@ -739,13 +758,45 @@ globalThis.SP = globalThis.SP || {};
     turn(c, bones[B.Spine1], 1, 0, 0, lean - kick * 0.25);
     if (B.Spine2 !== undefined) turn(c, bones[B.Spine2], 1, 0, 0, lean);
     if (swing) turn(c, bones[B.Spine1], 0, 1, 0, -swing * 0.7);
+    // A round's punch: the chest snaps away from where it came from and springs back.
+    if (c.jolt > 0.01) { turn(c, bones[B.Spine1], 1, 0, 0, -c.jolt * 0.34 * Math.cos(c.joltY)); turn(c, bones[B.Spine], 0, 0, 1, c.jolt * 0.3 * Math.sin(c.joltY)); c.jolt *= Math.exp(-dt * 9); }
+    workGun(c, p, dt, kick);
     if (swap && B.RightArm !== undefined) { turn(c, bones[B.RightArm], 1, 0, 0, swap * 0.7); if (B.LeftArm !== undefined) turn(c, bones[B.LeftArm], 1, 0, 0, swap * 0.5); }
+  }
+
+  // The gun's own machinery: slide and bolt on every shot, the pump after a shell, the magazine out and in.
+  const _mw = new THREE.Matrix4();
+  function workGun(c, p, dt, kick) {
+    const g = c.guns[c.gunW];
+    if (!g) return;
+    const T = g.userData.part, k = c.kickT, w = WP[c.gunW], cyc = k < 0.035 ? k / 0.035 : k < 0.1 ? 1 - (k - 0.035) / 0.065 : 0, dry = p.inv && p.inv[p.cur] && p.inv[p.cur].mag === 0 && c.gunW === p.cur;
+    g.position.x = -kick * 0.085; g.rotation.z = kick * 0.14;
+    if (T.slide) T.slide.position.x = -0.034 * Math.max(cyc, dry && p.reloadT <= 0 ? 1 : 0);
+    if (T.bolt && c.gunW !== 2) T.bolt.position.x = -0.06 * cyc;
+    let pump = c.gunW === 2 && k > 0.2 && k < 0.62 ? Math.sin((k - 0.2) / 0.42 * Math.PI) : 0;
+    const rl = p.reloadT > 0 && w.reload > 0 && c.gunW === p.cur ? 1 - p.reloadT / w.reload : -1;
+    if (T.mag) {
+      let y = 0, on = true;
+      if (rl >= 0) {
+        if (rl > 0.16 && !c.magOut) { c.magOut = true; if (c.near < 22 && SP.FX) { T.mag.updateWorldMatrix(true, false); SP.FX.dropMag(T.mag.geometry, T.mag.material, _mw.copy(T.mag.matrixWorld)); } }
+        if (rl <= 0.16) y = -rl * 0.25; else if (rl < 0.5) on = false; else y = -0.13 * (1 - Math.min(1, (rl - 0.5) / 0.14));
+      } else c.magOut = false;
+      T.mag.visible = on; T.mag.position.y = y;
+    }
+    if (rl > 0.8) {                                   // rack it
+      const u = Math.sin(Math.min(1, (rl - 0.8) / 0.17) * Math.PI);
+      if (T.charge) T.charge.position.x = -0.075 * u;
+      if (T.bolt) T.bolt.position.x = -0.07 * u;
+      if (T.slide) T.slide.position.x = -0.034 * u;
+      if (T.pump) pump = u;
+    } else if (T.charge) T.charge.position.x = 0;
+    if (T.pump) T.pump.position.x = -0.1 * pump;
   }
 
   // Characters cast shadows only while the sun's shadows are redrawn each frame.
   Mo.charShadows = true;
   function applyShadows(c) {
-    c.mesh.castShadow = Mo.charShadows;
+    c.shadow.castShadow = c.shadow.visible = Mo.charShadows;
     for (const k in c.guns) c.guns[k].traverse(function (o) { if (o.isMesh) o.castShadow = Mo.charShadows; });
   }
   Mo.setCharShadows = function (on) {
@@ -753,7 +804,17 @@ globalThis.SP = globalThis.SP || {};
     (Mo.chars || []).forEach(function (c) { if (c) applyShadows(c); });
   };
 
+  let LK = 1;
+  Mo.setTier = function (t) { LK = t.lod; };
+  // How much of a body to draw: all of it up close, a quarter of it across the street, a tenth beyond.
+  function detail(c, dist, mine) {
+    const want = dist < (mine ? 9 : 5) * LK && LK >= 1 ? 0 : dist < 17 * LK ? 1 : 2;
+    if (want === c.lod) return;
+    c.lod = want; c.mesh.geometry = c.M.lod[want]; c.outline.geometry = c.M.lod[Math.max(1, want)];
+  }
+
   Mo.setPlayers = function (sim) {
+    if (SP.FX) SP.FX.clear();
     (Mo.chars || []).forEach(function (c) { if (c) V.scene.remove(c.root); });
     Mo.chars = sim.players.map(function (p) {
       const c = makeChar(sim, p);
@@ -774,7 +835,13 @@ globalThis.SP = globalThis.SP || {};
       case "melee": if (c) c.meleeT = 0; break;
       case "zattack": if (c) c.atkT = 0; break;
       case "switch": if (c) c.swapT = 0; break;
-      case "hit": { const v = Mo.chars && Mo.chars[e.v]; if (v) v.hitT = 0; break; }
+      case "hit": {
+        const v = Mo.chars && Mo.chars[e.v], q = sim.players[e.v], k = e.p >= 0 ? sim.players[e.p] : null;
+        if (!v || !q) break;
+        if (v.hitT > 0.2) { v.hitT = 0; v.hitClip = e.hs ? "flinch_head" : Math.random() < 0.5 ? "flinch_front" : "rifle_hit_react"; }
+        v.jolt = Math.min(1.4, v.jolt + (e.hs ? 0.9 : 0.55)); v.joltY = k ? U.wrap(Math.atan2(k.z - q.z, k.x - q.x) - q.yaw) : 0;
+        break;
+      }
       case "kill": {
         // Fall away from the shot: backward if they were facing the shooter.
         const v = sim.players[e.victim], k = e.killer >= 0 ? sim.players[e.killer] : null;
@@ -811,6 +878,7 @@ globalThis.SP = globalThis.SP || {};
       const enemy = !!viewer && i !== viewerId && sim.isEnemy(viewer, p) && p.alive;
       const dist = Math.hypot(ip.x - cam.x, ip.y + 1 - cam.y, ip.z - cam.z);
       // (Up close the hull outlines every pouch on a vest: only past 9 m.)
+      c.near = dist; detail(c, dist, i === viewerId);
       c.outline.visible = enemy && Mo.outlines && dist > 9;
       if (c.outline.visible) c.outlineMat.userData.thick.value = (0.012 + dist * 0.0028) / c.M.scale;
       c.marker.visible = enemy && Mo.outlines && dist > 14 && c.root.visible;
@@ -824,6 +892,11 @@ globalThis.SP = globalThis.SP || {};
     if (!c || !c.guns[c.gunW]) return null;
     c.root.updateMatrixWorld(true);
     return c.guns[c.gunW].userData.muzzle.getWorldPosition(out || new THREE.Vector3());
+  };
+  // Where the brass comes out. (Call after muzzle(): the matrices are fresh.)
+  Mo.port = function (i, out) {
+    const c = Mo.chars && Mo.chars[i];
+    return c && c.guns[c.gunW] ? c.guns[c.gunW].userData.port.getWorldPosition(out || new THREE.Vector3()) : null;
   };
 
   // Decode every body now (so the first match doesn't hitch), then go.

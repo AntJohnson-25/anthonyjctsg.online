@@ -421,3 +421,11 @@ body.killcam .cross, body.killcam .toast, body.killcam .grap-hint, body.killcam 
   .panel.ctl { padding: 8px 12px; }
   .ctl-body { max-height: 54vh; }
 }
+
+/* ---------------------------------------------------------------- controller */
+.pad-focus { outline: 3px solid var(--gold) !important; outline-offset: 3px; box-shadow: 0 0 0 1px #000, 0 0 22px rgba(255, 201, 58, 0.45); }
+.using-pad, .using-pad * { cursor: none !important; }
+.ctl-tabs { flex-wrap: wrap; }
+.credits { margin-top: 10px; color: var(--dim); font-size: 11px; line-height: 1.5; text-align: center; }
+
+

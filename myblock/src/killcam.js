@@ -112,7 +112,7 @@ globalThis.SP = globalThis.SP || {};
       case "fire":
         if (!p) return;
         SP.Models.event(P, e);
-        if (e.w <= 4) { const m = muzzle(p); A.gun(e.w, m.x, m.y, m.z, false); V.flash(m.x, m.y, m.z, e.w === 2 ? 0.75 : 0.5); }
+        if (e.w <= 4) { const m = muzzle(p); A.gun(e.w, m.x, m.y, m.z, false, p.team !== undefined && SP.T.G.sim.factions[p.team] === "iron"); const d = SP.U.dir(p.yaw, p.pitch || 0); V.flash(m.x, m.y, m.z, d.x, d.y, d.z, e.w === 2 ? 0.8 : 0.55, false); }
         break;
       case "shot": {
         if (!p) return;

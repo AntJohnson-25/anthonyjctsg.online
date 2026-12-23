@@ -4,12 +4,14 @@
 //   Left mouse / Enter fire, right mouse (hold) / Right Shift aim down the sights
 //   R reload, 1-6 or the wheel pick a weapon, G grenades, V rifle-butt strike
 //   C / Left Ctrl crouch (toggle), Q dive roll, E climb a ladder or vault a wall
+//   T swaps the shoulder the camera looks over
 //   F (hold) weapon wheel: point the mouse at a gun, let go to take it
 //   Space jump, Left Shift sprint, X quick turn, Tab scores, P settings, M sound
 // (From Summit Protocol's input, gadgets taken out, right mouse held to aim.)
 globalThis.SP = globalThis.SP || {};
 (function (SP) {
   "use strict";
+  const pad = function () { return SP.Pad && SP.Pad.on ? SP.Pad : null; };        // controller state (pad.js)
   const I = {
     keys: {}, locked: false, touch: false, active: false, sens: 1, invert: false, turnSpeed: 1,
     lookX: 0, lookY: 0, fire: false, firePressed: false, reload: false, sel: -1, next: 0,
@@ -51,6 +53,7 @@ globalThis.SP = globalThis.SP || {};
         case "KeyC": case "ControlLeft": I.crouch = true; break;
         case "KeyQ": I.roll = true; break;
         case "KeyE": I.use = true; break;
+        case "KeyT": I.side = true; break;
         case "KeyG": I.sel = 5; break;
         case "Digit1": case "Digit2": case "Digit3": case "Digit4": case "Digit5": case "Digit6":
           I.sel = parseInt(e.code.slice(5), 10) - 1; break;
@@ -193,7 +196,7 @@ globalThis.SP = globalThis.SP || {};
   };
 
   I.lock = function () {
-    if (I.touch || !I.canvas.requestPointerLock) return;
+    if (I.touch || pad() || !I.canvas.requestPointerLock) return;
     try { const p = I.canvas.requestPointerLock(); if (p && p.catch) p.catch(function () {}); } catch (e) { /* ignore */ }
   };
   I.unlock = function () { if (document.pointerLockElement) document.exitPointerLock(); };
@@ -213,11 +216,14 @@ globalThis.SP = globalThis.SP || {};
       sprint = m > 0.92 && mz > 0.6;
       if (m < 0.12) { mx = 0; mz = 0; }
     }
+    const P = pad();
+    if (P && (P.mx || P.mz)) { mx = P.mx; mz = P.mz; sprint = P.sprint; }
     return { mx: mx, mz: mz, sprint: sprint };
   };
-  I.fireHeld = function () { return I.mouseFire || I.tFire || !!I.keys.Enter || !!I.keys.NumpadEnter; };
-  I.wheelHeld = function () { return !!I.keys.KeyF; };
-  I.aimHeld = function () { return I.mouseAim || I.tAim || !!I.keys.ShiftRight; };
+  I.fireHeld = function () { const P = pad(); return I.mouseFire || I.tFire || !!I.keys.Enter || !!I.keys.NumpadEnter || !!(P && P.fire); };
+  I.wheelHeld = function () { const P = pad(); return !!I.keys.KeyF || !!(P && P.wheel); };
+  I.aimHeld = function () { const P = pad(); return I.mouseAim || I.tAim || !!I.keys.ShiftRight || !!(P && P.aim); };
+  I.scoresHeld = function () { const P = pad(); return I.scores || !!(P && P.scores); };
   // Keyboard turning: Left/Right arrows (-1..1), PageUp/PageDown look up/down.
   I.turn = function () {
     const k = I.keys;
@@ -226,7 +232,7 @@ globalThis.SP = globalThis.SP || {};
   // True while the player steers with the keyboard rather than the mouse.
   I.keyboardAim = function () { return (I.kbT || 0) > (I.mouseT || 0); };
   I.clearEdges = function () {
-    I.firePressed = I.reload = I.melee = I.grab = I.jump = I.flip = I.crouch = I.roll = I.use = false;
+    I.firePressed = I.reload = I.melee = I.grab = I.jump = I.flip = I.crouch = I.roll = I.use = I.side = false;
     I.sel = -1; I.next = 0; I.lookX = 0; I.lookY = 0; I.mouseFire = false; I.mouseAim = false; I.tFire = false;
   };
 

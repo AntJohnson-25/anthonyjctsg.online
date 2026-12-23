@@ -22,13 +22,13 @@ globalThis.SP = globalThis.SP || {};
     H.relabel();
     H.dmgPool = [];
     // The weapon wheel's slots, round the ring starting at the top, clockwise.
-    const wheel = $("wheel"), pics = SP.Models.gunPictures();
+    const wheel = $("wheel");      // (its pictures: tools/gun-pics.js)
     H.wslots = WP.map(function (w, i) {
       const a = H.slotAngle(i), d = document.createElement("div");
       d.className = "wslot";
       d.style.left = (50 + Math.cos(a) * 35) + "%"; d.style.top = (50 + Math.sin(a) * 35) + "%";
       d.style.transform = "translate(-50%, -50%)";
-      d.innerHTML = "<img alt='' src='" + pics[i] + "'><span>" + t("w" + i) + "</span><small></small>";
+      d.innerHTML = "<img alt='' src='art/guns/" + (i + 1) + ".png'><span>" + t("w" + i) + "</span><small></small>";
       wheel.appendChild(d);
       return d;
     });
@@ -148,7 +148,7 @@ globalThis.SP = globalThis.SP || {};
       if (age > 6000) c.remove(); else if (age > 5200) c.style.opacity = 0;
     });
     H.drawMinimap(sim, me);
-    const showScores = SP.Input.scores || H.scoresHeld || sim.over;
+    const showScores = SP.Input.scoresHeld() || H.scoresHeld || sim.over;
     if (showScores && !sim.over) H.renderScores(sim);
     e.scores.hidden = !showScores || sim.over;
   };

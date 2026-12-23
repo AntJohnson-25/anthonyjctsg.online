@@ -10,7 +10,7 @@
 globalThis.SP = globalThis.SP || {};
 (function (SP) {
   "use strict";
-  const U = SP.U, V = SP.View, Mo = SP.Models, A = SP.Audio, I = SP.Input, H = SP.HUD, WP = SP.WEAPONS, t = SP.t, KC = SP.KillCam;
+  const U = SP.U, V = SP.View, Mo = SP.Models, A = SP.Audio, I = SP.Input, H = SP.HUD, WP = SP.WEAPONS, t = SP.t, KC = SP.KillCam, P = SP.Pad, X = SP.GFX, FX = SP.FX;
   const $ = function (id) { return document.getElementById(id); };
   const STEP = 1 / 60;
   const CAM = { dist: 2.6, aimDist: 1.4, side: 0.62, aimSide: 0.55, height: 1.62, up: 0.18 };
@@ -43,7 +43,7 @@ globalThis.SP = globalThis.SP || {};
   function loadPrefs() {
     try {
       const s = JSON.parse(localStorage.getItem("mb.prefs") || "{}");
-      if (s.quality) { G.quality = s.quality; G.qualitySaved = true; }
+      if (s.gfx) { G.quality = s.gfx; G.qualitySaved = true; }      // ("quality" was the old, lighter graphics: chosen afresh)
       if (s.sound === false) G.sound = false;
       if (SP.MODES[s.mode]) G.opts.mode = s.mode;
       if (SP.DIFF[s.difficulty]) G.opts.difficulty = s.difficulty;
@@ -54,11 +54,13 @@ globalThis.SP = globalThis.SP || {};
       if (s.outlines === false) Mo.outlines = false;
       if (s.killcam === false) KC.on = false;
     } catch (e) { /* storage unavailable */ }
-    // A phone or tablet with no saved choice starts lighter (phones: low, tablets: medium, no enemy outline hulls).
-    if (SP.isCoarse() && !G.qualitySaved) { G.quality = Math.min(screen.width, screen.height) < 600 ? "low" : "medium"; Mo.outlines = false; }
+    // Nothing saved yet: start on what this graphics chip can carry (phones and tablets also without enemy outlines).
+    if (!G.qualitySaved) { G.quality = SP.GFX.suggest(SP.GFX.gpu(), SP.isCoarse(), Math.min(screen.width, screen.height) < 600); if (SP.isCoarse()) Mo.outlines = false; }
+    const q = DEBUG && /[?&]q=(low|medium|high|ultra)/.exec(location.search);
+    if (q) G.quality = q[1];
   }
   function savePrefs() {
-    try { localStorage.setItem("mb.prefs", JSON.stringify({ quality: G.quality, sound: G.sound, mode: G.opts.mode, difficulty: G.opts.difficulty, seats: G.opts.seats, dead: G.opts.dead, music: A.musicVol, sfx: A.sfxVol, outlines: Mo.outlines, killcam: KC.on })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem("mb.prefs", JSON.stringify({ gfx: G.quality, sound: G.sound, mode: G.opts.mode, difficulty: G.opts.difficulty, seats: G.opts.seats, dead: G.opts.dead, music: A.musicVol, sfx: A.sfxVol, outlines: Mo.outlines, killcam: KC.on })); } catch (e) { /* ignore */ }
   }
 
   // The cover (art/key_title.jpg, or the tall one on a phone held upright) shows once before the setup screen;
@@ -91,6 +93,7 @@ globalThis.SP = globalThis.SP || {};
       setLoad(0.45, t("boot2"));
       setTimeout(function () {
         V.init($("view"), G.quality);
+        FX.onBrass = A.brass; FX.onThunder = A.thunder;
         setLoad(0.8, t("boot3"));
         I.init($("view"), {
           pause: function () { if (G.mode === "play") pause(true); },
@@ -108,12 +111,18 @@ globalThis.SP = globalThis.SP || {};
         wireMenus();
         Mo.prepare(function () {
           startDemo();
-          setLoad(1, t("ready"));
+          // The cover can come up while the graphics chip gets ready; a match waits for it (startMatch).
+          setLoad(0.9, t("boot4"));
           $("loading").hidden = true;
           if (G.mode === "menu") showCover();
           G.last = performance.now();
           requestAnimationFrame(loop);
-          G.ready = true;
+          V.warm(function () {
+            setLoad(1, t("ready"));
+            $("loading").hidden = true;
+            G.ready = true;
+            if (G.wantMatch) { G.wantMatch = false; startMatch(); }
+          });
         });
       }, 30);
     }, 30);
@@ -135,8 +144,10 @@ globalThis.SP = globalThis.SP || {};
     A.song("menu");
   }
 
+  function setPadUi() { $("pAssist").textContent = P.assist ? t("on") : t("off"); $("pBuzz").textContent = P.buzz ? t("on") : t("off"); $("pPadSens").value = P.sens; }
   function startMatch() {
     A.unlock();
+    if (!G.ready) { G.wantMatch = true; $("loading").hidden = false; return; }
     const sim = newSim({ mode: G.opts.mode, difficulty: G.opts.difficulty, human: true, humanName: "Alex", seats: G.opts.seats, zombies: G.opts.dead === "on" ? 6 : 0 });
     Mo.setPlayers(sim);
     enterPlay(sim);
@@ -190,6 +201,7 @@ globalThis.SP = globalThis.SP || {};
     $("pOutline").textContent = Mo.outlines ? t("on") : t("off");
     $("pKillcam").textContent = KC.on ? t("on") : t("off");
     $("pSens").value = I.sens; $("pTurn").value = I.turnSpeed;
+    setPadUi();
     $("pMusic").value = A.musicVol; $("pSfx").value = A.sfxVol;
   }
 
@@ -221,25 +233,40 @@ globalThis.SP = globalThis.SP || {};
     $("pTurn").addEventListener("input", function () { I.turnSpeed = parseFloat($("pTurn").value); I.save(); });
     $("pMusic").addEventListener("input", function () { A.setMusicVol(parseFloat($("pMusic").value)); savePrefs(); });
     $("pSfx").addEventListener("input", function () { A.setSfxVol(parseFloat($("pSfx").value)); savePrefs(); });
+    $("pPadSens").addEventListener("input", function () { P.sens = parseFloat($("pPadSens").value); P.save(); });
+    $("pAssist").addEventListener("click", function () { P.assist = !P.assist; P.save(); syncPause(); });
+    $("pBuzz").addEventListener("click", function () { P.buzz = !P.buzz; P.save(); syncPause(); P.rumble(200, 0.6, 0.6); });
     $("pQuality").addEventListener("click", function () {
-      G.quality = G.quality === "high" ? "medium" : G.quality === "medium" ? "low" : "high";
-      V.setQuality(G.quality); savePrefs(); syncPause();
+      const Q = ["low", "medium", "high", "ultra"];
+      G.quality = Q[(Q.indexOf(G.quality) + 1) % 4];
+      V.setQuality(G.quality); V.warm(); savePrefs(); syncPause();
     });
     // Controls screen: keyboard + mouse and touch, opened from the setup screen and the pause menu.
     function showControls(tab) {
       $("ctlTabs").querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === tab); });
       $("ctlBody").innerHTML = SP.CONTROLS[tab].map(function (sec) {
-        return "<section><h3>" + sec[0] + "</h3>" + sec[1].map(function (r) { return "<div class='ctl-row'><kbd>" + r[0] + "</kbd><span>" + r[1] + "</span></div>"; }).join("") + "</section>";
+        return "<section><h3>" + sec[0] + "</h3>" + sec[1].map(function (r) { return "<div class='ctl-row'><kbd>" + P.text(r[0]) + "</kbd><span>" + P.text(r[1]) + "</span></div>"; }).join("") + "</section>";
       }).join("");
       $("ctlBody").scrollTop = 0;
     }
-    function openControls() { $("controls").hidden = false; showControls(I.touch ? "touch" : "kb"); }
+    function openControls() { $("controls").hidden = false; showControls(P.on ? "pad" : I.touch ? "touch" : "kb"); }
     function closeControls() { $("controls").hidden = true; }
     $("btnControls").addEventListener("click", openControls);
     $("pControls").addEventListener("click", openControls);
     $("ctlBack").addEventListener("click", closeControls);
     $("ctlTabs").querySelectorAll("button").forEach(function (b) { b.addEventListener("click", function () { showControls(b.dataset.v); }); });
     window.addEventListener("keydown", function (e) { if (!$("controls").hidden && (e.code === "Escape" || e.code === "KeyP")) { e.preventDefault(); e.stopPropagation(); closeControls(); } }, true);
+    // The controller (pad.js): what's on screen, and what it needs to know about the fight.
+    P.init({
+      state: function () { return G.mode === "play" && !held() ? "play" : G.mode === "play" || G.mode === "menu" || G.mode === "final" ? "menu" : "none"; },
+      pause: function () { if (G.mode === "play") pause(true); },
+      back: function (id) { if (id === "controls") closeControls(); else if (id === "pause") resume(); else if (id === "final") backToMenu(); },
+      hint: function () { return G.hint || ""; },
+      gun: function () { const me = G.sim.players[G.sim.humanId]; return me ? me.cur : 0; },
+      lastGun: function () { return G.lastGun === undefined ? 1 : G.lastGun; },
+      targets: aimTargets,
+      changed: function (on) { document.body.classList.toggle("touchui", I.touch && !on); $("touch").hidden = !I.touch || on || G.mode !== "play"; if (on) I.unlock(); }
+    });
     $("pQuit").addEventListener("click", backToMenu);
     $("fAgain").addEventListener("click", startMatch);
     $("fMenu").addEventListener("click", backToMenu);
@@ -248,6 +275,21 @@ globalThis.SP = globalThis.SP || {};
     window.addEventListener("resize", function () { V.resize(); checkRotate(); });
     $("rotateOk").addEventListener("click", function () { G.rotateOk = true; $("rotate").hidden = true; });
     document.addEventListener("visibilitychange", function () { setHold("hidden", document.hidden); });
+  }
+
+  // Enemies in plain sight near the crosshair, as angles from it (the controller's aim help).
+  function aimTargets() {
+    const sim = G.sim, me = sim.players[sim.humanId], c = G.cam, out = [];
+    if (!me || !me.alive || !c) return out;
+    sim.players.forEach(function (e) {
+      if (!e.alive || e === me || !sim.isEnemy(me, e)) return;
+      const y = e.y + (e.crouch ? 0.75 : 1.2), dx = e.x - c.x, dy = y - c.y, dz = e.z - c.z, d = Math.hypot(dx, dz);
+      if (d > 60 || d < 0.8) return;
+      const yaw = U.wrap(Math.atan2(dz, dx) - G.look.yaw), pitch = Math.atan2(dy, d) - G.look.pitch;
+      if (Math.abs(yaw) > 0.4 || Math.abs(pitch) > 0.35 || !sim.W.los(c.x, c.y, c.z, e.x, y, e.z)) return;
+      out.push({ id: e.id, yaw: yaw, pitch: pitch, d: d, r: Math.atan(0.34 / d) });
+    });
+    return out;
   }
 
   // ------------------------------------------------------------------ events
@@ -261,6 +303,17 @@ globalThis.SP = globalThis.SP || {};
   }
   // Recoil climb per shot (radians) and the camera's push.
   const KICK = [0.014, 0.0075, 0.04, 0.03, 0.03, 0];
+  const FLASH = [0.42, 0.55, 0.85, 0.75, 1], PUNCH = [0.35, 0.22, 1.1, 0.9, 1.3, 0];
+  const _pt = new THREE.Vector3(), PUMP = [];
+  // Brass out of the port: at once, or when the pump comes back (the shotgun: see pumps()).
+  function brass(p, w) {
+    if (w === 2) { PUMP.push({ p: p, t: 0.34 }); return; }
+    const q = Mo.port(p.id, _pt);
+    if (q) V.casing(q.x, q.y, q.z, p.yaw, w);
+  }
+  function pumps(dt) {
+    for (let i = PUMP.length - 1; i >= 0; i--) { const k = PUMP[i]; k.t -= dt; if (k.t > 0) continue; PUMP.splice(i, 1); const q = k.p.alive && Mo.port(k.p.id, _pt); if (q) V.casing(q.x, q.y, q.z, k.p.yaw, 2); }
+  }
   function handleEvents(sim) {
     const me = sim.humanId >= 0 ? sim.players[sim.humanId] : null, meId = sim.humanId;
     for (let i = 0; i < sim.events.length; i++) {
@@ -273,12 +326,20 @@ globalThis.SP = globalThis.SP || {};
         case "fire": {
           if (!p) break;
           const m = muzzleWorld(p);
-          A.gun(e.w, m.x, m.y, m.z, mine);
+          A.gun(e.w, m.x, m.y, m.z, mine, p && sim.factions[p.team] === "iron");
           if (e.w <= 4) {
-            V.flash(m.x, m.y, m.z, e.w === 2 ? 0.75 : e.w === 4 ? 0.9 : e.w === 0 ? 0.4 : 0.5);
-            if (e.w <= 3) V.casing(m.x - Math.cos(p.yaw) * 0.35, m.y, m.z - Math.sin(p.yaw) * 0.35, p.yaw);
+            const d = U.dir(p.yaw, p.pitch);
+            V.flash(m.x, m.y, m.z, d.x, d.y, d.z, FLASH[e.w], mine);
+            if (e.w <= 3 && Math.hypot(p.x - V.camera.position.x, p.z - V.camera.position.z) < 25) brass(p, e.w);
           }
-          if (mine) { G.recoil += KICK[e.w]; G.recoilYaw += (Math.random() - 0.5) * KICK[e.w] * 0.6; }
+          if (mine) {
+            // Each gun climbs its own way: the rifle walks right, then left, the longer you hold it.
+            const n = G.burst = G.lastShot !== undefined && G.t - G.lastShot < 0.22 ? (G.burst || 0) + 1 : 0; G.lastShot = G.t;
+            const k = KICK[e.w] * (me.crouch ? 0.75 : 1) * (e.w === 1 ? Math.min(1.25, 0.8 + n * 0.05) : 1);
+            G.recoil += k; G.recoilYaw += (e.w === 1 ? Math.sin(n * 0.55) * 0.55 + (Math.random() - 0.5) * 0.35 : Math.random() - 0.5) * k * 0.9;
+            G.punch = Math.min(1.6, (G.punch || 0) + PUNCH[e.w]);
+            if (e.w <= 4) P.rumble([70, 45, 150, 130, 220, 0][e.w], [0.3, 0.22, 0.9, 0.7, 1, 0][e.w], [0.5, 0.45, 0.8, 0.6, 1, 0][e.w]);
+          }
           break;
         }
         case "shot": {
@@ -297,13 +358,13 @@ globalThis.SP = globalThis.SP || {};
           V.explosion(e.x, e.y, e.z, e.r);
           A.emit("boom", e.x, e.y, e.z, { vol: 1.8, far: 1 });
           const c = G.cam || (me ? me : null);
-          if (c) { const d = Math.hypot(c.x - e.x, c.y - e.y, c.z - e.z); G.shake = Math.max(G.shake, Math.max(0, 1 - d / 26)); }
+          if (c) { const d = Math.hypot(c.x - e.x, c.y - e.y, c.z - e.z); const k = Math.max(0, 1 - d / 26); G.shake = Math.max(G.shake, k); if (k > 0.1) P.rumble(260 + k * 240, k, k * 0.8); }
           break;
         }
         case "bounce": A.emit("bounce", e.x, e.y, e.z, { vol: 0.5, far: 0.15 }); break;
         case "kill": {
           const v = sim.players[e.victim];
-          if (e.killer === meId && e.victim !== meId && G.mode === "play") A.play("kill");
+          if (e.killer === meId && e.victim !== meId && G.mode === "play") { A.play("kill"); P.rumble(120, 0.4, 0.8); G.slowT = e.hs ? 0.1 : 0.05; G.slowK = 0.25; }
           if (e.victim === meId && G.mode === "play") {
             const k = e.killer >= 0 ? sim.players[e.killer] : null;
             G.deathCam = { x: v.x, y: v.y, z: v.z, yaw: G.look.yaw, pitch: -0.3, killer: k && k !== v ? k.id : -1, t: 0 };
@@ -313,7 +374,13 @@ globalThis.SP = globalThis.SP || {};
         }
         case "hit":
           if (G.mode !== "play") break;
-          if (e.v === meId && e.p !== meId) A.play("hurt");
+          if (e.v === meId && e.p !== meId) {
+            const v = sim.players[meId];
+            A.play("hurt"); X.fx.hurt.value = Math.min(1, X.fx.hurt.value + 0.45); P.rumble(160, 0.7, 0.4);
+            // Knocked off aim a touch, away from the shot.
+            G.recoilYaw += (Math.random() - 0.5) * 0.02; G.recoil += 0.008; G.shake = Math.max(G.shake, 0.22);
+            if (v.armor > 0) FX.plate(v.x, v.y + 1.2, v.z);
+          }
           else if (e.p === meId) A.play(e.hs ? "head" : "hit");
           break;
         case "melee": if (p) A.emit("melee", mine ? undefined : p.x, p.y + 1.4, p.z, { vol: 0.7, far: 0.15 }); break;
@@ -325,7 +392,7 @@ globalThis.SP = globalThis.SP || {};
         case "burn": V.flareFire(e.x, e.z); break;
         case "loot": if (mine) { A.play("pickup"); A.play("magin"); } break;
         case "dry": if (mine) A.play("dry"); break;
-        case "switch": if (mine) A.play("switch"); break;
+        case "switch": if (mine) { A.play("switch"); if (G.gunNow !== undefined && G.gunNow !== 5) G.lastGun = G.gunNow; G.gunNow = me.cur; } break;
         case "jump": if (mine) A.play("jump"); break;
         case "land":
           if (mine) A.emit("land", undefined, 0, 0, { vol: Math.min(1, e.v / 10) });
@@ -339,7 +406,7 @@ globalThis.SP = globalThis.SP || {};
         case "take": if (me && G.mode === "play" && p && p !== me) A.emit("switch", p.x, p.y + 1, p.z, { vol: 0.7, far: 0.2 }); break;
         case "drop": if (me && G.mode === "play") A.emit("land", e.x, e.y, e.z, { vol: 0.8, far: 0.3 }); break;
         case "go": if (me && G.mode === "play") A.play("go"); break;
-        case "end": if (me && G.mode === "play") G.endT = 0; break;
+        case "end": if (me && G.mode === "play") { G.endT = 0; G.slowT = 1.1; G.slowK = 0.3; } break;
         case "spawn":
           if (e.rise && p) A.emit("rise", p.x, p.y + 0.5, p.z, { vol: 1, far: 0.3 });
           if (mine) { G.deathCam = null; KC.stop(); setKillcamUi(false); G.look.yaw = p.yaw; G.look.pitch = 0; G.cam = null; } break;
@@ -417,8 +484,11 @@ globalThis.SP = globalThis.SP || {};
   }
   function loop(now) {
     requestAnimationFrame(loop);
-    const dt = Math.min(0.1, (now - G.last) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (now - G.last) / 1000));      // (the first frame can be stamped before boot finished)
     G.last = now;
+    if (SP.T.hold) return;                            // (tests step the game themselves)
+    P.poll(dt);
+    if (X.busy && G.mode !== "play") return;        // shaders still compiling: don't make them share the processor
     advance(dt);
     render(dt);
   }
@@ -473,6 +543,7 @@ globalThis.SP = globalThis.SP || {};
         // Click, Space or FIRE skips the kill cam.
         if (KC.pending() && (I.firePressed || I.jump)) KC.skip();
       }
+      if (I.side) { I.side = false; G.side = -(G.side || 1); }
       I.lookX = 0; I.lookY = 0;
       const mv = I.move();
       inp.mx = mv.mx; inp.mz = mv.mz; inp.sprint = mv.sprint;
@@ -488,10 +559,12 @@ globalThis.SP = globalThis.SP || {};
       if (I.roll) inp.roll = true;
       if (I.use) inp.use = true;
       I.firePressed = I.reload = I.melee = I.grab = I.jump = I.crouch = I.roll = I.use = false; I.sel = -1; I.next = 0;
-      $("clicklock").hidden = I.locked || (I.kbT || 0) > 0;
+      $("clicklock").hidden = I.locked || P.on || (I.kbT || 0) > 0;
     }
     if (G.mode === "play" || G.mode === "menu") {
-      G.acc += dt;
+      // A beat of slow motion on a kill, and when the last one lands.
+      G.slowT = Math.max(0, (G.slowT || 0) - dt);
+      G.acc += dt * (G.slowT > 0 && G.mode === "play" ? G.slowK : 1);
       let n = 0;
       while (G.acc >= STEP && n < 7) { step(sim); G.acc -= STEP; n++; }
       if (n === 7) G.acc = 0;
@@ -508,9 +581,15 @@ globalThis.SP = globalThis.SP || {};
     setKillcamUi(replay);
     const cam = replay ? KC.camera(sim, dt) : camera(sim, me, dt, alpha);
     if (me && me.alive && G.mode === "play" && !replay) aimFromCamera(sim, me, cam);
+    pumps(dt);
     A.setListener(cam.x, cam.y, cam.z, cam.yaw);
     if (replay) Mo.update(KC.cur.proxy, dt, 1, -1, -1, false);
     else Mo.update(sim, dt, alpha, me && G.mode !== "menu" ? me.id : -1, G.aim, scoped(me) || (me && cam.inside));
+    // What the fight does to the picture: hits, low health, rounds going past close.
+    const F = X.fx, live = me && me.alive && G.mode === "play";
+    F.hurt.value = live ? Math.max(0, F.hurt.value - dt * 1.3) : 0;
+    F.low.value = live && !replay ? Math.max(0, 1 - me.hp / 35) : 0;
+    F.sup.value += ((live && !replay ? me.supp || 0 : 0) - F.sup.value) * Math.min(1, dt * 8);
     V.render(dt, G.t, cam, sim);
     if (me && G.mode !== "menu") {
       let inZone = 0;
@@ -523,6 +602,7 @@ globalThis.SP = globalThis.SP || {};
       H.wheel(G.mode === "play" && me.alive ? G.wheel : null, me);
       const body = me.alive && G.mode === "play" ? SP.corpseNear(sim, me) : null;
       const climb = body ? "body" : me.alive && G.mode === "play" ? (me.climb ? "climbing" : SP.climbAt(sim, me)) : null;
+      G.hint = !climb ? "" : climb === "body" ? "lootHint" : climb === "climbing" ? (me.climb && me.climb.ph === "up" ? "letGo" : "") : climb.kind === "ladder" ? "climbHint" : "vaultHint";
       H.update(sim, dt, { aim: G.aim, spread: SP.spreadOf(me, WP[me.cur]), fov: V.camera.fov, scoped: scoped(me), inZone: inZone,
         climb: climb === "body" ? "lootHint" : climb === "climbing" ? (me.climb.ph === "up" ? "letGo" : "") : climb ? (climb.kind === "ladder" ? "climbHint" : "vaultHint") : me.carry && me.alive ? "carryHint" : "" });
     }
@@ -565,14 +645,15 @@ globalThis.SP = globalThis.SP || {};
       // The scope: from the eye, zoomed.
       return { x: ix + rnd(), y: iy + SP.CFG.eye + rnd(), z: iz + rnd(), yaw: yaw, pitch: pitch, roll: 0, fov: V.baseFov / w.ads, inside: true };
     }
-    const dist = U.lerp(CAM.dist, CAM.aimDist, G.adsK), side = U.lerp(CAM.side, CAM.aimSide, G.adsK);
+    G.sideK = (G.sideK === undefined ? 1 : G.sideK) + ((G.side || 1) - (G.sideK === undefined ? 1 : G.sideK)) * Math.min(1, dt * 9);
+    const dist = U.lerp(CAM.dist, CAM.aimDist, G.adsK) + (me.sprinting ? 0.25 : 0), side = U.lerp(CAM.side, CAM.aimSide, G.adsK) * G.sideK;
     const d = U.dir(yaw, pitch), rx = -Math.sin(yaw), rz = Math.cos(yaw);
     // Pivot over the right shoulder (lower when crouched), then back along the view.
     G.crouchK = (G.crouchK || 0) + ((me.crouch ? 1 : 0) - (G.crouchK || 0)) * Math.min(1, dt * 8);
     const hx = ix, hy = iy + CAM.height - G.crouchK * 0.5, hz = iz;
     let px = hx + rx * side, py = hy + CAM.up, pz = hz + rz * side;
     const sideHit = sim.W.raycast(hx, hy, hz, px - hx, py - hy, pz - hz, 1, true, false);
-    if (sideHit) { const s = Math.max(0, sideHit.t - 0.25 / side); px = hx + (px - hx) * s; py = hy + (py - hy) * s; pz = hz + (pz - hz) * s; }
+    if (sideHit) { const s = Math.max(0, sideHit.t - 0.25 / Math.max(0.05, Math.abs(side))); px = hx + (px - hx) * s; py = hy + (py - hy) * s; pz = hz + (pz - hz) * s; }
     let bx = -d.x * dist, by = -d.y * dist, bz = -d.z * dist;
     const backHit = sim.W.raycast(px, py, pz, bx, by, bz, 1, true, false);
     let k = 1;
@@ -580,9 +661,14 @@ globalThis.SP = globalThis.SP || {};
     // Ease out after a wall (snap in at once) so the camera doesn't pop.
     G.camK = G.camK === undefined || k < G.camK ? k : G.camK + (k - G.camK) * Math.min(1, dt * 5);
     const cx = px + bx * G.camK, cy = py + by * G.camK, cz = pz + bz * G.camK;
-    const fovAdd = me.sprinting ? 5 : 0;
-    G.cam = { x: cx + rnd(), y: cy + rnd(), z: cz + rnd(), yaw: yaw, pitch: pitch, roll: 0,
-      fov: G.adsK > 0.01 ? V.baseFov / U.lerp(1, w.ads, G.adsK) : 0, fovAdd: fovAdd, inside: G.camK * dist < 0.45 };
+    // A handheld feel: a step bob when moving, a breath when still, a push on every shot.
+    G.punch = Math.max(0, (G.punch || 0) - dt * 9);
+    const sp = me.onGround ? Math.hypot(me.vx, me.vz) : 0; G.bobT = (G.bobT || 0) + dt * (2 + sp * 1.55);
+    const bob = Math.min(1, sp / 6) * (1 - G.adsK * 0.75), by2 = Math.sin(G.bobT * 2) * 0.022 * bob + Math.sin(G.t * 1.3) * 0.004, roll = Math.sin(G.bobT) * 0.0045 * bob + G.recoilYaw * 0.35;
+    G.fovK = (G.fovK || 0) + ((me.sprinting ? 7 : 0) - (G.fovK || 0)) * Math.min(1, dt * 6);
+    const fovAdd = G.fovK - G.punch * 0.9;
+    G.cam = { x: cx + rnd(), y: cy + by2 + rnd(), z: cz + rnd(), yaw: yaw, pitch: pitch, roll: roll,
+      fov: G.adsK > 0.01 ? V.baseFov / U.lerp(1, w.ads, G.adsK) + fovAdd * (1 - G.adsK) - G.punch * 0.7 * G.adsK : 0, fovAdd: fovAdd, inside: G.camK * dist < 0.45 };
     return G.cam;
   }
 

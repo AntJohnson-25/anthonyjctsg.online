@@ -32,6 +32,8 @@ globalThis.SP = globalThis.SP || {};
     zHp: 150, zHeadMul: 1.5, zSense: 38, zHear: 60, zReach: 1.35, zDmg: 26, zSwing: 0.55, zAtkCd: 1.3,
     zWalk: 1.25, zRun: 4.1, zDrift: 0.55, zRunners: 0.5, zRise: 2.6, zRespawn: [6, 13]
   };
+  // Under fire: a round passing within suppR rattles you (0..1), and it fades in a couple of seconds.
+  C.suppR = 1.35; C.suppHit = 0.2; C.suppFade = 0.5;
   SP.CFG = C;
 
   const MODES = {
@@ -271,6 +273,7 @@ globalThis.SP = globalThis.SP || {};
     }
     if (p.down) { downStep(S, p, dt); return; }
     if (p.mv) { mvStep(S, p, dt); return; }
+    p.supp = Math.max(0, (p.supp || 0) - C.suppFade * dt);
     if (p.bot) botThink(S, p, dt);
     else humanInput(S, p);
     if (S.phase !== "live") { p.wishX = 0; p.wishZ = 0; p.wantJump = false; }
@@ -591,7 +594,13 @@ globalThis.SP = globalThis.SP || {};
           if (k < 3) emit(S, { type: "blood", x: r2(tr.x), y: r2(tr.y), z: r2(tr.z), v: tr.p.id });
         } else if (tr.box && (k < 3 || n <= 3)) emit(S, { type: "imp", x: tr.x, y: tr.y, z: tr.z, nx: tr.nx, ny: tr.ny, nz: tr.nz, surf: tr.box.surf });
       }
+      suppress(S, p, ex, ey, ez, endX, endY, endZ, w.id === 3 ? 2 : 1);
       emit(S, { type: "shot", p: p.id, w: w.id, x: r2(endX), y: r2(endY), z: r2(endZ) });
+      // Buckshot up close shoves whoever it hits.
+      if (w.id === 2) dmg.forEach(function (e, id) {
+        const v = S.players[id], dx = v.x - p.x, dz = v.z - p.z, d = Math.hypot(dx, dz) || 1, k = Math.min(1, e.d / 70) * Math.max(0, 1 - d / 11) * 5.5;
+        if (k > 0.3 && !v.climb) { v.vx += dx / d * k; v.vz += dz / d * k; }
+      });
       dmg.forEach(function (e, id) { S.stats.hits++; damage(S, p, S.players[id], e.d, "gun", w.id, e.head); });
     } else {
       launch(S, p, w.id, ex, ey, ez, p.yaw, p.pitch);
@@ -601,6 +610,19 @@ globalThis.SP = globalThis.SP || {};
         p.cur = bestWithAmmo(p); p.switchT = 0.45;
       }
     }
+  }
+
+  // Everyone on the other side the round went past feels it.
+  function suppress(S, p, ax, ay, az, bx, by, bz, k) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, L2 = dx * dx + dy * dy + dz * dz;
+    if (L2 < 1) return;
+    S.players.forEach(function (e) {
+      if (!e.alive || e.zombie || !isEnemy(p, e)) return;
+      const hx = e.x - ax, hy = e.y + (e.crouch ? 0.9 : 1.4) - ay, hz = e.z - az, u = U.clamp((hx * dx + hy * dy + hz * dz) / L2, 0, 1);
+      if (u < 0.03) return;
+      const m = Math.hypot(hx - dx * u, hy - dy * u, hz - dz * u);
+      if (m < C.suppR) e.supp = Math.min(1, (e.supp || 0) + C.suppHit * k * (1 - m / C.suppR * 0.5));
+    });
   }
 
   function r2(v) { return Math.round(v * 100) / 100; }
@@ -1217,6 +1239,7 @@ globalThis.SP = globalThis.SP || {};
       const fov = ang < D.fov || d < 3;
       const tracking = e.id === ai.target && ai.visible;
       if (!fov && !heard && !tracking && ai.hurtBy !== e.id) continue;
+      if (best && d - 14 > bd) continue;            // can't beat the one in sight already
       const vis = S.W.los(ex, ey, ez, e.x, e.y + 1.2, e.z) || S.W.los(ex, ey, ez, e.x, e.y + C.headY, e.z);
       if (vis && (fov || tracking || ai.hurtBy === e.id)) {
         const sc = d - (e.id === ai.target ? 6 : 0) - (ai.hurtBy === e.id ? 8 : 0);
@@ -1357,6 +1380,75 @@ globalThis.SP = globalThis.SP || {};
     return { x: h.x, y: h.y, z: h.z, kind: "wander" };
   }
 
+  // ---- cover
+  // A spot nearby the enemy can't see when you're crouched in it, with a place to shoot from: over the top if it's
+  // low enough, else a step out to one side.
+  function findCover(S, p, tgt) {
+    const W = S.W, tx = tgt.x, ty = tgt.y + 1.5, tz = tgt.z, d0 = Math.hypot(tx - p.x, tz - p.z), a0 = Math.random() * 6.28;
+    let best = null, bs = 1e9;
+    for (let i = 0; i < 12; i++) {
+      const a = a0 + i * 2.4, r = 1.6 + i * 0.62, n = S.nav.nearest(p.x + Math.cos(a) * r, p.y, p.z + Math.sin(a) * r);
+      if (!n || Math.abs(n.y - p.y) > 1.2) continue;
+      const d = Math.hypot(n.x - p.x, n.z - p.z), dt = Math.hypot(tx - n.x, tz - n.z);
+      if (d > 10 || dt < 6 || dt > d0 + 7) continue;
+      if (W.los(n.x, n.y + 0.85, n.z, tx, ty, tz)) continue;
+      let low = W.los(n.x, n.y + C.eye, n.z, tx, ty, tz), px = n.x, pz = n.z;
+      if (!low) {
+        const ux = -(tz - n.z) / dt, uz = (tx - n.x) / dt;
+        let ok = false;
+        for (const s of [1.1, -1.1, 1.8, -1.8]) { const qx = n.x + ux * s, qz = n.z + uz * s; if (W.los(qx, n.y + C.eye, qz, tx, ty, tz) && groundLine(S, { x: n.x, y: n.y, z: n.z }, { x: qx, y: n.y, z: qz })) { px = qx; pz = qz; ok = true; break; } }
+        if (!ok) continue;
+      }
+      let sc = d + Math.random() * 2 + (low ? 0 : 1);
+      S.players.forEach(function (e) { if (e !== p && e.alive && e.ai && e.ai.cv && Math.hypot(e.ai.cv.x - n.x, e.ai.cv.z - n.z) < 1.4) sc += 20; });
+      if (sc < bs) { bs = sc; best = { x: n.x, y: n.y, z: n.z, px: px, pz: pz, low: low, ph: "to", t: 0, n: 0, life: 8 + Math.random() * 5, hp: p.hp }; }
+    }
+    return best;
+  }
+  // Getting to cover and keeping your head down. True while it has the wheel; false = fight as usual (which is how
+  // the shooting half of a peek is done).
+  function coverMove(S, p, tgt, dt) {
+    const ai = p.ai, A = p.act, cv = ai.cv, st = p.inv[p.cur], w = WP[p.cur], seen = ai.lastSeen;
+    cv.life -= dt; cv.t -= dt;
+    const td = tgt ? Math.hypot(tgt.x - p.x, tgt.z - p.z) : 99;
+    if (cv.life <= 0 || p.carry || !seen || S.t - seen.t > 7 || (tgt && ai.visible && td < 4.5) || Math.abs(p.y - cv.y) > 2) { ai.cv = null; return false; }
+    const at = Math.hypot(cv.x - p.x, cv.z - p.z);
+    if (cv.ph === "peek") {
+      // Back down when the time's up, the magazine is empty or it got too hot.
+      if (cv.t <= 0 || (st.mag <= 0 && w.reload > 0) || cv.hp - p.hp > 35) {
+        cv.ph = "to"; cv.n++; cv.t = 0;
+        if (cv.n > 1 + Math.round((1 - ai.pers.aggro) * 1.5)) { ai.cv = null; return false; }
+      } else {
+        if (tgt && ai.visible) return false;
+        const yaw = Math.atan2(seen.z - p.z, seen.x - p.x);
+        p.crouch = false; p.wantSprint = false; A.aim = true;
+        if (!cv.low) setWish(p, cv.px - p.x, cv.pz - p.z); else { p.wishX = 0; p.wishZ = 0; }
+        p.yaw = U.turnTo(p.yaw, yaw, S.D.turn * dt); p.pitch *= 0.9;
+        return true;
+      }
+    }
+    if (cv.ph === "to") {
+      if (at < 0.55) { cv.ph = "hide"; cv.t = 0.25 + Math.random() * 0.55 + (p.supp || 0) * 0.4; ai.path = null; }
+      else {
+        navTo(S, p, cv, groundLine(S, p, cv), dt);
+        p.crouch = false; p.wantSprint = at > 3 && !(p.reloadT > 0);
+        const yaw = p.wantSprint ? Math.atan2(p.wishZ, p.wishX) : Math.atan2(seen.z - p.z, seen.x - p.x);
+        if (!p.wantSprint && st.mag < w.mag * 0.4 && st.res > 0 && p.reloadT <= 0 && w.kind !== "grenade") A.reload = true;
+        p.yaw = U.turnTo(p.yaw, yaw, S.D.turn * 1.4 * dt); p.pitch *= 0.85;
+        cv.stuck = (cv.stuck || 0) + dt; if (cv.stuck > 5) { ai.cv = null; return false; }
+        return true;
+      }
+    }
+    // Head down: reload, wait for it to ease off, come up shooting.
+    cv.stuck = 0; p.wishX = 0; p.wishZ = 0; p.wantSprint = false; p.crouch = true;
+    p.yaw = U.turnTo(p.yaw, Math.atan2(seen.z - p.z, seen.x - p.x), S.D.turn * dt); p.pitch *= 0.9;
+    if (p.cur === 5) A.sel = bestWithAmmo(p);
+    else if (st.mag < w.mag * 0.6 && st.res > 0 && p.reloadT <= 0) A.reload = true;
+    if (tgt && ai.visible && td < 60 && S.W.los(tgt.x, tgt.y + 1.5, tgt.z, p.x, p.y + 0.85, p.z)) { ai.cv = null; ai.cvT = 0.4; return false; }   // they've got round it
+    if (cv.t <= 0 && p.reloadT <= 0 && st.mag > 0) { cv.ph = "peek"; cv.t = 1.7 + Math.random() * 1.8; cv.hp = p.hp; }
+    return true;
+  }
+
   function botThink(S, p, dt) {
     const ai = p.ai, D = S.D, A = p.act;
     clearAct(A);
@@ -1380,6 +1472,15 @@ globalThis.SP = globalThis.SP || {};
 
     let faceYaw = null, facePitch = 0, goal = null, direct = false, sprint = false, strafe = 0, close = false, holding = false;
     const w = WP[p.cur], st = p.inv[p.cur];
+    // Take cover: when hurt, shot at, dry, or just careful (the bold ones keep coming).
+    ai.cvT = (ai.cvT || 0) - dt;
+    if (!ai.cv && ai.cvT <= 0 && tgt && ai.visible && !tgt.zombie && !p.carry && !(P && p.hp > 45) && p.onGround) {
+      ai.cvT = 1.8 + Math.random() * 1.2;
+      const d = Math.hypot(tgt.x - p.x, tgt.z - p.z), want = (p.hp < 50 ? 0.5 : 0) + (p.supp || 0) * 0.35 + (st.mag <= w.mag * 0.2 ? 0.3 : 0) + (0.5 - ai.pers.aggro) * 0.5;
+      if (d > 7 && Math.random() < want) ai.cv = findCover(S, p, tgt);
+    }
+    if (ai.cv && coverMove(S, p, tgt, dt)) return;
+    const peek = ai.cv && ai.cv.ph === "peek" ? ai.cv : null;
     if (tgt && ai.visible) {
       const dx = tgt.x - p.x, dz = tgt.z - p.z, dy = tgt.y - p.y, d = Math.hypot(dx, dz);
       close = d < 6;
@@ -1396,7 +1497,7 @@ globalThis.SP = globalThis.SP || {};
       ai.errT -= dt;
       if (ai.errT <= 0) {
         ai.errT = 0.25 + Math.random() * 0.3;
-        const k = D.err * (1 + Math.hypot(tgt.vx, tgt.vz) / 6);
+        const k = D.err * (1 + Math.hypot(tgt.vx, tgt.vz) / 6) * (1 + (p.supp || 0) * 0.45);      // hard to aim with rounds cracking past
         ai.ex = U.gauss() * k; ai.ey = U.gauss() * k * 0.7;
       }
       const hd = Math.hypot(ax - ex, az - ez);
@@ -1432,7 +1533,8 @@ globalThis.SP = globalThis.SP || {};
       // to take, head for it (or hold it) instead.
       const pref = WP[p.cur].pref * (0.8 + ai.pers.aggro * 0.4);
       const grab = ai.goal && ai.goal.kind === "pickup" && Math.hypot(ai.goal.x - p.x, ai.goal.z - p.z) < 14;
-      if (grab) goal = ai.goal;            // gear close by: grab it mid-fight
+      if (peek) { goal = peek.low ? null : { x: peek.px, y: peek.y, z: peek.pz }; direct = true; }
+      else if (grab) goal = ai.goal;            // gear close by: grab it mid-fight
       else if (p.carry) goal = ai.goal;     // a bag on your back: keep running home while you shoot
       else if (P && !inZone) goal = ai.goal;
       else if (P && inZone) goal = null;
@@ -1441,8 +1543,8 @@ globalThis.SP = globalThis.SP || {};
         const n = S.nav.nearest(p.x - dx / d * 4, p.y, p.z - dz / d * 4);
         if (n) goal = n;
       }
-      strafe = p.carry ? D.strafe * 0.3 : D.strafe;
-      if (!goal) {
+      strafe = peek ? 0 : p.carry ? D.strafe * 0.3 : D.strafe;
+      if (!goal && !peek) {
         // Holding ground: careful ones crouch to fight from here.
         holding = d > 12 && ai.pers.aggro < 0.5 && p.cur !== 2 && p.cur !== 5;
         goal = { x: p.x + Math.cos(faceYaw + Math.PI / 2) * ai.strafeDir * 2, y: p.y, z: p.z + Math.sin(faceYaw + Math.PI / 2) * ai.strafeDir * 2 };
@@ -1451,8 +1553,15 @@ globalThis.SP = globalThis.SP || {};
       }
     } else if (ai.lastSeen && S.t - ai.lastSeen.t < 4.5 && !P && !p.carry) {
       goal = ai.lastSeen; sprint = true;
+      // Bold ones don't walk back into the same gun: they swing wide and come in from the side.
+      if (ai.flankOf !== ai.lastSeen) {
+        ai.flankOf = ai.lastSeen; ai.flank = null;
+        const fx = goal.x - p.x, fz = goal.z - p.z, fd = Math.hypot(fx, fz);
+        if (fd > 9 && Math.random() < ai.pers.aggro * 0.4) { const s = Math.random() < 0.5 ? 1 : -1, n = S.nav.nearest(goal.x - fx / fd * 3 - fz / fd * s * 9, goal.y, goal.z - fz / fd * 3 + fx / fd * s * 9); if (n) ai.flank = { x: n.x, y: n.y, z: n.z }; }
+      }
+      if (ai.flank) { if (Math.hypot(ai.flank.x - p.x, ai.flank.z - p.z) < 1.6) ai.flank = null; else { goal = ai.flank; if (S.t - ai.lastSeen.t > 3.5) ai.lastSeen.t = S.t - 3.5; } }
       faceYaw = Math.atan2(goal.z - p.z, goal.x - p.x);
-      if (Math.hypot(goal.x - p.x, goal.z - p.z) < 1.5 && Math.abs(goal.y - p.y) < 1.5) ai.lastSeen = null;
+      if (Math.hypot(goal.x - p.x, goal.z - p.z) < 1.5 && Math.abs(goal.y - p.y) < 1.5 && !ai.flank) ai.lastSeen = null;
     } else {
       // Nothing in sight: reload, then go somewhere useful.
       if (st.mag < WP[p.cur].mag * 0.6 && st.res > 0 && p.reloadT <= 0 && w.kind !== "grenade") A.reload = true;
