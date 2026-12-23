@@ -101,9 +101,12 @@ export function shortMips(tx) {
   let w = img.width, h = img.height, src = img;
   for (let i = 0; i < 2 && w > 1; i++) {
     w >>= 1; h >>= 1;
-    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    // three.js r188 leaves the flip setting of whatever it uploaded last when the picture is an ImageBitmap (vehicles.js),
+    // so canvas levels under one can land upside down (cars turn to shards a few metres away): bitmaps under a bitmap.
+    const off = typeof OffscreenCanvas !== "undefined" && typeof ImageBitmap !== "undefined" && img instanceof ImageBitmap;
+    const c = off ? new OffscreenCanvas(w, h) : document.createElement("canvas"); c.width = w; c.height = h;
     const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(src, 0, 0, w, h);
-    levels.push(c); src = c;
+    levels.push(src = off ? c.transferToImageBitmap() : c);
   }
   tx.mipmaps = levels;
   tx.minFilter = THREE.LinearMipmapLinearFilter;

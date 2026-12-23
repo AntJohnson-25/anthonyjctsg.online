@@ -61,6 +61,18 @@ function tone(freq, dur, { type = "sine", vol = 0.14, slide = 0, delay = 0 } = {
   g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   o.connect(g).connect(actx.destination); o.start(t0); o.stop(t0 + dur + 0.02);
 }
+// a musical note and a drum (the laptop's Music Maker, the drum kit)
+export const note = (freq, o = {}) => tone(freq, o.dur || 0.5, { type: "triangle", vol: 0.16, ...o });
+export function drum(kind, delay = 0, vol = 1) {
+  if (!actx) return;
+  const t0 = actx.currentTime + delay, out = actx.createGain(); out.connect(actx.destination);
+  const o = (f0, f1, dur, v, type = "sine") => { const s = actx.createOscillator(), g = actx.createGain(); s.type = type; s.frequency.setValueAtTime(f0, t0); s.frequency.exponentialRampToValueAtTime(f1, t0 + dur); g.gain.setValueAtTime(v * vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); s.connect(g).connect(out); s.start(t0); s.stop(t0 + dur + 0.02); };
+  const n = (dur, v, hz, type = "highpass") => { if (!noiseBuf) { noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } const s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain(); s.buffer = noiseBuf; f.type = type; f.frequency.value = hz; g.gain.setValueAtTime(v * vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); s.connect(f).connect(g).connect(out); s.start(t0); s.stop(t0 + dur + 0.02); };
+  if (kind === "kick") o(150, 42, 0.28, 0.6); else if (kind === "snare") { n(0.18, 0.3, 1500); o(210, 140, 0.1, 0.2, "triangle"); } else if (kind === "hat") n(0.05, 0.16, 7000); else if (kind === "crash") n(0.9, 0.22, 4500);
+  else if (kind === "tom") o(220, 110, 0.26, 0.42); else if (kind === "tom2") o(150, 75, 0.32, 0.46); else if (kind === "clap") n(0.12, 0.3, 1100, "bandpass");
+}
+let noiseBuf = null;
+export const audioNow = () => (actx ? actx.currentTime : performance.now() / 1000);
 export const sfx = {
   tap: () => tone(660, 0.06, { type: "triangle", vol: 0.08 }),
   coin: () => { tone(988, 0.08, { type: "square", vol: 0.05 }); tone(1319, 0.18, { type: "square", vol: 0.05, delay: 0.07 }); },

@@ -15,12 +15,12 @@ let canvas = null, stickEl = null, knobEl = null;
 let stickId = null, sx = 0, sy = 0, stickV = { x: 0, y: 0 };
 const lookIds = new Map();
 let mouseDown = false, mx = 0, my = 0;
-let overlayOpen = () => false;
+let overlayOpen = () => false, liveOpen = () => false, navAt = -1e9;
 
-const KEYMAP = { KeyE: "act", Space: "act", Enter: "act", Escape: "back", KeyP: "menu", KeyF: "phone", KeyM: "map", KeyB: "bag", KeyJ: "jars" };
+const KEYMAP = { KeyE: "act", Space: "act", Enter: "act", Escape: "back", KeyP: "menu", KeyF: "phone", KeyM: "map", KeyB: "bag", KeyJ: "jars", KeyV: "eyes", KeyX: "alt" };   // (alt: the ride's second button: jump off the swing, hands up)
 
 export function initInput(cv, opts = {}) {
-  canvas = cv; overlayOpen = opts.overlayOpen || overlayOpen;
+  canvas = cv; overlayOpen = opts.overlayOpen || overlayOpen; liveOpen = opts.liveOpen || liveOpen;
   stickEl = document.getElementById("stick"); knobEl = document.getElementById("knob");
   addEventListener("keydown", (e) => {
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
@@ -116,11 +116,16 @@ export function pollInput(dt) {
     } else {
       if (lx || ly) { x = lx; y = -ly; }
       Input.look -= rx * dt * 2.6; Input.pitch += ry * dt * 1.2;
-      if (edge(0)) Input.pressed.add("act");
+      // a bar that leaves you walking (the bike trail, the puppy): the D-pad picks its buttons, A presses the picked one
+      const live = liveOpen(), dir = b[12] ? "up" : b[13] ? "down" : b[14] ? "left" : b[15] ? "right" : null, f = document.querySelector(".pad-focus");
+      navCool -= dt;
+      if (live && dir) { if (navCool <= 0) { padNav(dir); navCool = 0.2; navAt = performance.now(); } } else navCool = 0;
+      if (edge(0)) { if (live && f && f.isConnected && performance.now() - navAt < 4000) { f.click(); navAt = performance.now(); } else Input.pressed.add("act"); }
       if (edge(1)) Input.pressed.add("back");
+      if (edge(11)) Input.pressed.add("eyes");
       if (edge(3)) Input.pressed.add("phone");
-      if (edge(2)) Input.pressed.add("bag");
-      if (edge(12)) Input.pressed.add("map");
+      if (edge(2)) { Input.pressed.add("bag"); Input.pressed.add("alt"); }
+      if (edge(12) && !live) Input.pressed.add("map");
     }
     if (edge(9) || edge(8)) Input.pressed.add("menu");
     prevBtn = b;

@@ -34,15 +34,15 @@ const extras = []; // meshes this module put in the house
 
 // ---------------------------------------------------------------- holding the kid at a spot (main.js)
 // hold = { u, v, yaw, pose, y, onLeave }: stand (or sit) there in the house frame, playing the pose
-function holdAt(u, v, yawH, pose, y = GF, onLeave = null) {
+export function holdAt(u, v, yawH, pose, y = GF, onLeave = null) {
   G.homeHold = { u, v, yaw: yawH, pose, y, onLeave };
   G.pose = pose; G.poseKeep = true;
   if (G.home) G.home.path = null;
 }
-function letGo() {
+export function letGo() {
   const hh = G.homeHold; if (!hh) return;
   G.homeHold = null; G.pose = null; G.poseKeep = false;
-  if (G.home) G.home.y = GF;
+  if (G.home) G.home.y = hh.y > H.HOME.UF - 1 ? H.HOME.UF : GF;   // (upstairs: the desk)
   if (hh.onLeave) hh.onLeave();
 }
 // main.js movePlayer: true = the kid is held here this frame (stand still); pushing the stick lets go
@@ -397,9 +397,7 @@ export function sitWithDad() {
   // seated on the left cushion (Dad has the middle), facing the TV on the right wall
   holdAt(1.95, 0.88, Math.PI / 2, "seated", GF + 0.06, () => { if (task && task.kind === "couch") endTask(); });
   // the camera over your shoulders: behind the sofa, looking at the TV
-  const c = H.toW(2.9, 1.25), back = H.toW(-1, 0), o = H.toW(0, 0);
-  G.camYaw = Math.atan2(back.x - o.x, back.z - o.z);
-  G.camFocus = { x: c.x, z: c.z, y: GF + 0.7, dist: 4.4, pitch: 0.42 };
+  G.view = H.roomShot(0.35, 1.02, GF + 1.5, 4.3, 1.5, GF + 1.02, 50);
   if (H.HOME.tv) { drawTv(0, stories); if (tvTex) { H.HOME.tv.material.map = tvTex; H.HOME.tv.material.needsUpdate = true; } }
   dad && dad.emote && dad.emote("😄", 1.6);
   say(dad, "Hey, buddy! Come watch the news with me. 📺", 2.8);
@@ -433,7 +431,7 @@ function couchTick(dt) {
 }
 function endCouch(t) {
   if (H.HOME.tv && H.HOME.tvTex0) { H.HOME.tv.material.map = H.HOME.tvTex0; H.HOME.tv.material.needsUpdate = true; }
-  G.camFocus = null; if (t.camYaw !== undefined) G.camYaw = t.camYaw;
+  G.camFocus = null; G.view = null; if (t.camYaw !== undefined) G.camYaw = t.camYaw;
   if (t.pop) { const p = t.pop; setTimeout(() => drop(p), 8000); }
 }
 

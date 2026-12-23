@@ -19,10 +19,11 @@ import { house } from "./town.js";
 import { TH, startClimb, startDown, stepTree, clampInside } from "./treehouse.js";
 import { POOLW, POOLGATE, clampPool } from "./life.js";
 import { PARENTS, ELLE_READY, HEROES } from "./bodies.js";
-import { placeActor, familyParents } from "./home.js";
+import { placeActor, familyParents, HOME } from "./home.js";
 import { panel, h, btn, coin, toast, confetti } from "./ui.js";
 import { sfx, speak } from "./audio.js";
 import { addVehicles } from "./solid.js";
+import { cousinRides, cousinRideGoal, dropCousin } from "./playground.js";
 import { POND, feedDucks } from "./ducks.js";
 import { freeBodies, bodiesInUse, baseBody } from "./actors.js";
 import { inviteCousinPanel, hostingCousin, driveRemote, askLoan, sendLedger, guestName, sendTreat, askTreat } from "./coop.js";
@@ -117,6 +118,7 @@ G.cousinBack = () => {
 
 // ---------------------------------------------------------------- where she goes
 function cousinGoal(o) {
+  { const r = cousinRideGoal(); if (r) return r; }
   if (G.filming && G.filming.buddy === o) return filmSpot();
   const v = venture();
   if (helping()) {
@@ -278,12 +280,14 @@ export function updateCousin(dt) {
   if (G.cutscene) { G.cutscene(dt); return; }
   if (!C || !S || !S.cousin || !S.cousin.arrived) return;
   if (G.cousinRiding === C.a) return;   // on the bus with you: visits.js poses and animates her
-  if (G.scenePlaced && G.scenePlaced.has(C.a)) { treeReset(); if (C.swim) { C.swim = false; swimY = 0; } C.a.update(dt, 0); return; }   // the evening has her (evening.js)
+  if (G.scenePlaced && G.scenePlaced.has(C.a)) { dropCousin(C); treeReset(); if (C.swim) { C.swim = false; swimY = 0; } C.a.update(dt, 0); return; }   // the evening has her (evening.js)
   const a = C.a;
-  if (S.cousin.driver === "net") {   // your real cousin is playing her (coop.js)
+  if (S.cousin.driver === "net") {
+    dropCousin(C);   // your real cousin is playing her (coop.js)
     if (hostingCousin()) { treeReset(); a.root.visible = true; endAct(); driveRemote(C, G.netCousin(), dt); return; }
     S.cousin.driver = "ai";
   }
+  if (cousinRides(C, dt)) return;   // on the other swing, down the slide after you (playground.js)
   if (treeStep(dt)) return;
   if (swimStep(dt)) return;
   if (updateCart(dt)) return;
@@ -291,7 +295,7 @@ export function updateCousin(dt) {
   if (G.home) {
     if (!C.inside || C.inside !== G.home.zone) {
       C.inside = G.home.zone; endAct();
-      if (G.home.zone === "u") placeActor(a, 0.2, -0.8, Math.PI / 2, 2.62); else placeActor(a, 0.4, 0.9, Math.PI / 2, 0.47);
+      if (G.home.zone === "u") placeActor(a, 0.2, -0.8, Math.PI / 2, HOME.UF); else placeActor(a, 0.4, 0.9, Math.PI / 2, HOME.GF);
       phoneInHand(a, true, "scroll", true);
       if (a.hold) { a.holding = "device"; a.hold(a.has && a.has("device") ? "device" : null); }
     }

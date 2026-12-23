@@ -6,10 +6,11 @@ import * as THREE from "three";
 import { Batch, GEO, vcMat, SURF } from "./batch.js";
 import { ROADS, EDGE, HOUSES, SPOTS, TREEHOUSE, yard, CULS, cul, onCulRoad } from "./town.js";
 import { clamp, lerp } from "./util.js";
-import { setupSun, makeSky, skyColors, makeLawnLife } from "./look.js";
+import { setupSun, makeSky, skyColors, makeGrass, makeFlowers, makeLampGlow, lampLevel } from "./look.js";
 import { setVehicleEnvLevel } from "./vehicles.js";
 import { buildTreehouse } from "./treehouse.js";
 import { buildHome } from "./home.js";
+import { buildPlayground, buildBigSlide, SAND } from "./playground.js";
 
 // run fn with batch B set to surface kind k, then put the kind back
 const as = (B, k, fn) => { const k0 = B.k; B.as(k); fn(); B.as(k0); };
@@ -158,36 +159,44 @@ function sign(text, w, h, bg, fg, x, y, z, ry, sub, o = {}) {
 const FACE = { n: Math.PI, s: 0, e: Math.PI / 2, w: -Math.PI / 2 };
 
 // ---------------------------------------------------------------- building blocks
+// a trunk that flares at the ground and leans a little as it goes up
+const TRUNK = (() => {
+  const g = new THREE.CylinderGeometry(0.5, 1, 1, 10, 6, true).translate(0, 0.5, 0), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i), k = (y < 0.25 ? 0.62 + 0.55 * (1 - y * 4) ** 2 : 0.62) / (1 - y * 0.5) * (1 - y * 0.28), a = Math.atan2(p.getZ(i), p.getX(i)), w = 1 + 0.09 * Math.sin(a * 5 + y * 3); p.setXYZ(i, p.getX(i) * k * w + Math.sin(y * 2.2) * 0.16, y, p.getZ(i) * k * w); }
+  g.computeVertexNormals(); return g;
+})();
 function tree(B, x, z, s = 1, col = true) {
   // keep the treehouse yard clear (its own oak is in treehouse.js); a tree here blocks the ladder and the camera
   if (x > TREEHOUSE.x - 3.5 && x < TREEHOUSE.x + 6 && z > TREEHOUSE.z - 3.5 && z < TREEHOUSE.z + 3.5) return;
   const h = Math.abs(Math.round(x * 7 + z * 13));
   const leaf = C.leaf[h % C.leaf.length], leaf2 = shade(leaf, 0.86), leaf3 = shade(leaf, 1.1);
+  const R = (k) => (((Math.sin(h * 12.9898 + k * 78.233) * 43758.5453) % 1) + 1) % 1;
   as(B, SURF.bark, () => {
-    B.add(GEO.cyl6, x, 0, z, 0.3 * s, 0.35 * s, 0.3 * s, C.trunk);            // root flare
-    B.add(GEO.cyl6, x, 0, z, 0.2 * s, 2.0 * s, 0.2 * s, C.trunk);
-    B.add(GEO.cyl6, x + 0.25 * s, 1.5 * s, z, 0.08 * s, 0.9 * s, 0.08 * s, C.trunk, 0, 0, -0.7);   // a branch
+    B.add(TRUNK, x, 0, z, 0.36 * s, 2.5 * s, 0.36 * s, C.trunk, R(0) * 6);
+    for (let k = 0; k < 4; k++) { const a = k * 1.6 + R(1) * 2; B.add(GEO.cyl6, x, (1.35 + k * 0.22) * s, z, 0.075 * s, 1.25 * s, 0.075 * s, C.trunk, a, 0.75); }   // forks up into the crown
+    for (let k = 0; k < 4; k++) { const a = k * 1.7 + R(2) * 3; B.add(GEO.cyl6, x + Math.sin(a) * 0.14 * s, 0.16 * s, z + Math.cos(a) * 0.14 * s, 0.075 * s, 0.42 * s, 0.075 * s, C.trunk, a, 1.95); }   // roots
   });
   as(B, SURF.leaf, () => {
-    B.add(GEO.leaf, x, 2.6 * s, z, 1.55 * s, 1.3 * s, 1.55 * s, leaf);
-    B.add(GEO.leaf, x + 0.55 * s, 3.35 * s, z - 0.25 * s, 1.0 * s, 0.9 * s, 1.0 * s, leaf3);
-    B.add(GEO.leaf, x - 0.6 * s, 3.1 * s, z + 0.35 * s, 0.85 * s, 0.75 * s, 0.85 * s, leaf2);
-    B.add(GEO.leaf, x + 0.1 * s, 3.9 * s, z + 0.15 * s, 0.7 * s, 0.6 * s, 0.7 * s, leaf3);
+    B.add(GEO.leaf, x, 3.0 * s, z, 1.35 * s, 1.1 * s, 1.35 * s, leaf, R(3) * 6);
+    const n = 6;
+    for (let k = 0; k < n; k++) {                                    // a skirt of clumps round the middle, each its own size and shade
+      const a = k / n * Math.PI * 2 + R(4) * 6, d = (0.85 + R(k + 5) * 0.4) * s, r = (0.68 + R(k + 12) * 0.32) * s;
+      B.add(GEO.leaf, x + Math.cos(a) * d, (2.55 + R(k + 20) * 0.75) * s, z + Math.sin(a) * d, r, r * 0.82, r, [leaf, leaf2, leaf3][k % 3], a);
+    }
+    for (let k = 0; k < 3; k++) { const a = k * 2.1 + R(30) * 6; B.add(GEO.leaf, x + Math.cos(a) * 0.5 * s, (3.75 + R(k + 31) * 0.35) * s, z + Math.sin(a) * 0.5 * s, 0.74 * s, 0.62 * s, 0.74 * s, k ? leaf3 : leaf, a); }
   });
   if (col) circ(x, z, 0.45 * s);
 }
 function pine(B, x, z, s = 1) {
-  as(B, SURF.bark, () => B.add(GEO.cyl6, x, 0, z, 0.2 * s, 1 * s, 0.2 * s, C.trunk));
+  as(B, SURF.bark, () => B.add(GEO.cyl6, x, 0, z, 0.2 * s, 1.2 * s, 0.2 * s, C.trunk));
   as(B, SURF.leaf, () => {
-    B.add(GEO.cone, x, 0.8 * s, z, 1.45 * s, 1.8 * s, 1.45 * s, 0x2d6a4f);
-    B.add(GEO.cone, x, 1.8 * s, z, 1.15 * s, 1.6 * s, 1.15 * s, 0x358f5e);
-    B.add(GEO.cone, x, 2.8 * s, z, 0.8 * s, 1.4 * s, 0.8 * s, 0x40916c);
+    for (let k = 0; k < 6; k++) { const t = k / 5, r = (1.5 - t * 1.12) * s; B.add(GEO.cone, x, (0.7 + k * 0.62) * s, z, r, (1.25 - t * 0.25) * s, r, [0x2d6a4f, 0x317553, 0x358059, 0x398a5f, 0x3d9566, 0x46a372][k], k * 0.7, 0.02 * Math.sin(k * 2)); }
   });
 }
 function bush(B, x, z, s = 1, color = 0x55a630) {
   as(B, SURF.leaf, () => {
-    B.add(GEO.leaf, x, 0.45 * s, z, 0.9 * s, 0.65 * s, 0.9 * s, color);
-    B.add(GEO.leaf, x + 0.35 * s, 0.55 * s, z + 0.2 * s, 0.5 * s, 0.45 * s, 0.5 * s, shade(color, 1.1));
+    B.add(GEO.leaf, x, 0.4 * s, z, 0.72 * s, 0.56 * s, 0.72 * s, color, x * 3);
+    for (let k = 0; k < 4; k++) { const a = k * 1.571 + x + z, r = (0.38 + 0.1 * Math.sin(k * 5 + x)) * s; B.add(GEO.leaf, x + Math.cos(a) * 0.5 * s, 0.36 * s, z + Math.sin(a) * 0.5 * s, r, r * 0.92, r, shade(color, 0.88 + (k % 3) * 0.13), a); }
   });
 }
 function bench(B, x, z, ry = 0) {
@@ -200,12 +209,14 @@ function bench(B, x, z, ry = 0) {
   box(x, z, 1.4, 1.4);
 }
 // street lamp: a post with a base, a curved arm and a lantern
+const LAMPS = [];
 function lamp(B, x, z, ry = 0) {
   const cx = Math.cos(ry), sx = Math.sin(ry);
   B.add(GEO.cyl, x, 0, z, 0.16, 0.35, 0.16, 0x2b2d42);
   B.add(GEO.cyl, x, 0.35, z, 0.075, 3.5, 0.075, 0x2b2d42);
   B.add(GEO.box, x + cx * 0.35, 3.75, z - sx * 0.35, 0.8, 0.06, 0.06, 0x2b2d42, ry);
   B.add(GEO.cyl8, x + cx * 0.7, 3.4, z - sx * 0.7, 0.2, 0.32, 0.2, 0xfff3b0);
+  LAMPS.push([x + cx * 0.7, 3.5, z - sx * 0.7]);
   B.add(GEO.cone, x + cx * 0.7, 3.7, z - sx * 0.7, 0.3, 0.22, 0.3, 0x2b2d42);
 }
 function hydrant(B, x, z) {
@@ -276,7 +287,7 @@ function fence(B, x0, z0, x1, z1, color = C.white, h = 0.9) {
 function windowAt(B, x, y, z, w, h, f, shutter) {
   const ry = Math.abs(f[0]) > 0.5 ? Math.PI / 2 : 0, o = (d) => [x + f[0] * d, z + f[1] * d];
   let [px, pz] = o(0.04); B.add(GEO.box, px, y - 0.1, pz, w + 0.24, h + 0.2, 0.08, 0xffffff, ry);
-  [px, pz] = o(0.07); B.add(GEO.box, px, y, pz, w, h, 0.06, 0x8ecae6, ry);
+  [px, pz] = o(0.07); as(B, SURF.glass, () => B.add(GEO.box, px, y, pz, w, h, 0.06, 0x8ecae6, ry));
   [px, pz] = o(0.1); B.add(GEO.box, px, y, pz, 0.06, h, 0.04, 0xffffff, ry); B.add(GEO.box, px, y + h / 2 - 0.03, pz, w, 0.06, 0.04, 0xffffff, ry);
   [px, pz] = o(0.12); B.add(GEO.box, px, y - 0.16, pz, w + 0.4, 0.08, 0.2, 0xf1f1f1, ry);
   if (shutter !== undefined) for (const s of [-1, 1]) {
@@ -299,14 +310,14 @@ function shop(B, x, z, w, d, h, wall, awn, face, label, sub) {
   // door (frame, glass panel, handle, step) + shop windows (frame, glass, mullions)
   as(B, SURF.wood, () => B.add(GEO.box, fx + f[0] * 0.05, 0, fz + f[1] * 0.05, 1.8, 2.55, 0.12, 0x5c3d2e, ry));
   B.add(GEO.box, fx + f[0] * 0.1, 0.1, fz + f[1] * 0.1, 1.45, 2.3, 0.08, 0x7a4b2a, ry);
-  B.add(GEO.box, fx + f[0] * 0.14, 1.0, fz + f[1] * 0.14, 1.0, 1.15, 0.04, 0xa8dadc, ry);
+  as(B, SURF.glass, () => B.add(GEO.box, fx + f[0] * 0.14, 1.0, fz + f[1] * 0.14, 1.0, 1.15, 0.04, 0xa8dadc, ry));
   B.add(GEO.box, fx + f[0] * 0.18 + (along ? 0.5 : 0), 1.05, fz + f[1] * 0.18 + (along ? 0 : 0.5), 0.06, 0.2, 0.06, 0xffd166, ry);
   as(B, SURF.stone, () => B.add(GEO.box, fx + f[0] * 0.45, 0, fz + f[1] * 0.45, 2.2, 0.12, 0.8, 0xced4da, ry));
   for (const k of [-1, 1]) {
     const off = k * (w / 2 - 1.8);
     const wx = fx + (along ? off : 0), wz = fz + (along ? 0 : off);
     B.add(GEO.box, wx + f[0] * 0.05, 0.65, wz + f[1] * 0.05, 2.45, 1.95, 0.1, 0xffffff, ry);
-    B.add(GEO.box, wx + f[0] * 0.08, 0.78, wz + f[1] * 0.08, 2.2, 1.7, 0.08, 0x9fd3f0, ry);
+    as(B, SURF.glass, () => B.add(GEO.box, wx + f[0] * 0.08, 0.78, wz + f[1] * 0.08, 2.2, 1.7, 0.08, 0x9fd3f0, ry));
     for (const m of [-0.37, 0.37]) B.add(GEO.box, wx + f[0] * 0.12 + (along ? m : 0), 0.78, wz + f[1] * 0.12 + (along ? 0 : m), 0.05, 1.7, 0.04, 0xffffff, ry);
     B.add(GEO.box, wx + f[0] * 0.14, 0.62, wz + f[1] * 0.14, 2.5, 0.08, 0.25, 0xe9ecef, ry);   // sill
     // a planter under each window
@@ -483,25 +494,15 @@ function park(B, dyn) {
   for (const a of [0.6, 2.6, 4.4]) B.add(GEO.cyl, -7 + Math.cos(a) * 2.4, 0.15, -46 + Math.sin(a) * 1.6, 0.4, 0.02, 0.4, 0x52b788);   // lily pads
   // (the ducks are their own animated models now: ducks.js)
   circ(-7, -46, 4.2);
-  // playground: swings + sandbox + climber
-  const px = 8, pz = -48;
-  as(B, SURF.sand, () => B.flat(px, pz, 9, 6, 0xf4d58d, 0.035));
-  for (const dx of [-3, 0]) { B.add(GEO.box, px + dx - 1, 0, pz - 1.5, 0.15, 2.6, 0.15, 0xe63946); B.add(GEO.box, px + dx + 1, 0, pz - 1.5, 0.15, 2.6, 0.15, 0xe63946); B.box(px + dx, 2.5, pz - 1.5, 2.3, 0.15, 0.15, 0xe63946); B.box(px + dx, 0.6, pz - 1.5, 0.7, 0.08, 0.35, 0x3a86ff); }
-  box(px - 1.5, pz - 1.5, 5, 0.6);
-  B.box(px + 3, 0, pz + 1, 2, 1.6, 2, 0xffbe0b); B.add(GEO.pyr, px + 3, 1.6, pz + 1, 1.6, 1, 1.6, 0x8338ec); box(px + 3, pz + 1, 2, 2);
-  for (const [x, z] of [[-12, -30], [-12, -52], [12, -30], [12, -53], [-3, -32], [4, -33], [-13, -40], [13, -40], [-3, -53]]) tree(B, x, z, 1.1);
-  bench(B, -3, -36, 0); bench(B, 3, -44, Math.PI);
+  // playground: playground.js builds it (every ride works); this is its sand
+  as(B, SURF.sand, () => B.flat((SAND.x0 + SAND.x1) / 2, (SAND.z0 + SAND.z1) / 2, SAND.x1 - SAND.x0, SAND.z1 - SAND.z0, 0xf4d58d, 0.035));
+  for (const [x, z] of [[-12, -30], [-12, -52], [12, -30], [13.6, -54.2], [-3, -32], [4, -33], [-13, -40], [13, -40], [-3, -53]]) tree(B, x, z, 1.1);
+  bench(B, -3, -36, 0); bench(B, 1.3, -47, Math.PI / 2);
   for (const [x, z] of [[-4, -38], [4, -38]]) { B.add(GEO.cyl, x, 0, z, 1.3, 0.35, 1.3, 0x8d6e63); for (let k = 0; k < 6; k++) B.add(GEO.ball, x + Math.cos(k) * 0.8, 0.45, z + Math.sin(k) * 0.8, 0.25, 0.25, 0.25, [0xff006e, 0xffbe0b, 0xfb5607, 0x8338ec][k % 4]); circ(x, z, 1.3); }
   sign("SUNNY HOLLOW PARK", 4, 0.8, "#2a9d8f", "#fff", cx - 4, 1.6, -25.4, 0, null, { posts: true });
   // gift: big slide
   dyn.slide = new THREE.Group();
-  {
-    const g = new Batch();
-    g.box(9, 0, -35, 1.6, 4, 1.6, 0x8338ec); g.add(GEO.pyr, 9, 4, -35, 1.4, 1.2, 1.4, 0xff006e);
-    g.add(GEO.wedge, 12.2, 0, -35, 5, 3.6, 1.2, 0xffbe0b, Math.PI);
-    for (let k = 0; k < 6; k++) g.box(7.9, k * 0.65, -35, 0.6, 0.12, 1.2, 0x8d99ae);
-    dyn.slide.add(g.build(vcMat()));
-  }
+  buildBigSlide(dyn.slide);
   dyn.slide.userData.col = { x0: 7.5, x1: 14.6, z0: -36, z1: -34, off: true };
   world.colliders.push(dyn.slide.userData.col);
 }
@@ -546,7 +547,7 @@ function field(B, dyn) {
   // 2026-12-12: a real front door (the shack is walk-in, visits.js DOORS.sports), with a window either side
   as(B, SURF.wood, () => B.box(27, 0, 31.94, 1.5, 2.05, 0.14, 0x7a4b2a));
   B.box(27, 1.05, 31.86, 0.8, 0.7, 0.04, 0xa8dadc); B.box(27.45, 0.95, 31.84, 0.06, 0.18, 0.06, 0xffd166);
-  for (const dx of [-2, 2]) { B.box(27 + dx, 1.0, 31.95, 1.3, 1.0, 0.1, 0xffffff); B.box(27 + dx, 1.07, 31.9, 1.15, 0.86, 0.06, 0x9fd3f0); }
+  for (const dx of [-2, 2]) { B.box(27 + dx, 1.0, 31.95, 1.3, 1.0, 0.1, 0xffffff); as(B, SURF.glass, () => B.box(27 + dx, 1.07, 31.9, 1.15, 0.86, 0.06, 0x9fd3f0)); }
   sign("SPORTS SWAP", 4.4, 0.7, "#06d6a0", "#fff", 27, 2.55, 31.95, Math.PI);
   // skate ramp: two ramps + a deck
   B.add(GEO.wedge, 50, 0, 35, 4, 1.6, 4, 0xadb5bd, Math.PI);
@@ -834,7 +835,9 @@ export function setSky(hour, weather) {
   world.sun.color.copy(_sunC);
   world.hemi.intensity = 1.05 * (0.75 + 0.25 * bright) * Math.max(0.6, eve);
   world.hemi.color.copy(_hor).lerp(_t2.setHex(0xffffff), 0.5);
-  skyColors(_top, _hor, world.sunDir, _sunC, bright * Math.max(0.3, eve));
+  const night = clamp((t - 0.79) / 0.16, 0, 1);
+  skyColors(_top, _hor, world.sunDir, _sunC, bright * Math.max(0.3, eve), night, weather === "rainy" ? 1 : 0, weather === "rainy" ? 1 : weather === "cloudy" ? 0.85 : 0.42);
+  lampLevel(night);
   setVehicleEnvLevel(0.75 * (0.5 + 0.5 * bright) * Math.max(0.2, eve));
   world.rain.visible = weather === "rainy";
 }
@@ -851,7 +854,7 @@ function makeRain() {
 export function buildWorld(scene) {
   world.scene = scene;
   scene.background = new THREE.Color(0xcfeaf7);
-  scene.fog = new THREE.Fog(0xcfeaf7, 80, 230);
+  scene.fog = new THREE.Fog(0xcfeaf7, 60, 240);
   world.hemi = new THREE.HemisphereLight(0xeaf6ff, 0x5f8f45, 1.05); scene.add(world.hemi);
   world.sun = new THREE.DirectionalLight(0xfff1d6, 2.1); scene.add(world.sun);
   world.sunDir = new THREE.Vector3(0.4, 0.8, 0.45);
@@ -873,7 +876,9 @@ export function buildWorld(scene) {
   square(B); park(B, dyn); pool(B); field(B, dyn); southBlock(B, dyn); westSouth(B, dyn); outskirts(B);
   const town = B.build(vcMat());
   scene.add(town);
+  world.town = town;
   lawnLife(scene);
+  makeLampGlow(scene, LAMPS);
 
   // Paired instanced wings over the gardens. The wing root is the hinge.
   const wings=new THREE.InstancedMesh(new THREE.SphereGeometry(1,7,5).translate(1,0,0),
@@ -887,6 +892,7 @@ export function buildWorld(scene) {
   for (const k in dyn.sales) scene.add(dyn.sales[k]);
   for (const k in dyn.stands) scene.add(dyn.stands[k]);
   dyn.slide.visible = false;
+  buildPlayground(scene, world.colliders);
 
   world.rain = makeRain(); scene.add(world.rain);
   return world;
@@ -898,7 +904,7 @@ function lawnLife(scene) {
   let seed = 1234;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const solid = (x, z, m) => world.colliders.some((c) => c.c ? Math.hypot(x - c.x, z - c.z) < c.r + m : x > c.x0 - m && x < c.x1 + m && z > c.z0 - m && z < c.z1 + m);
-  const open = (x, z) => {
+  const open = (x, z, bare) => {
     const out = Math.abs(x) > 64.5 || Math.abs(z) > 64.5;
     if (out && onCulRoad(x, z, 2.6)) return false;   // the cul-de-sacs' streets + sidewalks
     if (out && cul(x, z)) { for (const h of HOUSES) if (Math.abs(x - h.x) < 1.2 && Math.abs(z - (h.z + (h.face === "n" ? -1 : 1) * 5.25)) < 2) return false; for (const h of HOUSES) { const Y = yard(h); if (Math.abs(x - Y.gx) < Y.gw / 2 + 0.3 && (z - (Y.gz - Y.s * Y.gd / 2)) * Y.s > -0.3 && (z - Y.walk) * Y.s < 0) return false; } }
@@ -913,20 +919,25 @@ function lawnLife(scene) {
     if (Math.abs(z + 40) < 2 && x > -15 && x < 15) return false;
     for (const h of HOUSES) if (Math.abs(x - h.x) < 1.2 && Math.abs(z - (h.z + (h.face === "n" ? -1 : 1) * 5.25)) < 2) return false;   // front paths
     for (const h of HOUSES) { const Y = yard(h); if (Math.abs(x - Y.gx) < Y.gw / 2 + 0.3 && (z - (Y.gz - Y.s * Y.gd / 2)) * Y.s > -0.3 && (z - Y.walk) * Y.s < 0) return false; }   // garages + driveways
-    return !solid(x, z, 0.5);
+    return bare || !solid(x, z, 0.5);
   };
-  const tufts = [], flowers = [];
-  for (let i = 0; i < 26000 && tufts.length < 5200; i++) {
-    const x = (rnd() - 0.5) * 240, z = (rnd() - 0.5) * 240;
-    const far = Math.abs(x) > 64.5 || Math.abs(z) > 64.5;
-    if (far && rnd() < 0.6) continue;           // thinner out past the edge roads
-    if (open(x, z)) tufts.push([x, z]);
+  // the lawn mask for the grass that follows you (look.js makeGrass): one byte per half metre, solids stamped out
+  const SPAN = 144, N = 288, mask = new Uint8Array(N * N), px = (w) => Math.round((w / SPAN + 0.5) * N);
+  for (let j = 2; j < N - 2; j++) for (let i = 2; i < N - 2; i++) if (open((i + 0.5) / N * SPAN - SPAN / 2, (j + 0.5) / N * SPAN - SPAN / 2, true)) mask[j * N + i] = 255;
+  for (const c of world.colliders) {
+    if (c.off) continue;
+    const r = c.c ? c.r : 0, x0 = c.c ? c.x - r : c.x0, x1 = c.c ? c.x + r : c.x1, z0 = c.c ? c.z - r : c.z0, z1 = c.c ? c.z + r : c.z1;
+    for (let j = Math.max(0, px(z0 - 0.15)); j < Math.min(N, px(z1 + 0.15)); j++) for (let i = Math.max(0, px(x0 - 0.15)); i < Math.min(N, px(x1 + 0.15)); i++) mask[j * N + i] = 0;
   }
+  // the playground's sand
+  for (let j = px(-52); j < px(-42.5); j++) for (let i = px(2.6); i < px(13.4); i++) mask[j * N + i] = 0;
+  makeGrass(scene, mask, N, SPAN);
+  const flowers = [];
   for (let i = 0; i < 9000 && flowers.length < 800; i++) {
     const x = (rnd() - 0.5) * 132, z = (rnd() - 0.5) * 132;
     if (open(x, z)) { flowers.push([x, z]); if (rnd() < 0.6) flowers.push([x + rnd() * 0.6 - 0.3, z + rnd() * 0.6 - 0.3]); }
   }
-  makeLawnLife(scene, tufts, flowers);
+  makeFlowers(scene, flowers);
 }
 
 export function showFlea(on) { world.dyn.flea.visible = on; for (const c of world.dyn.fleaCols) c.off = !on; }

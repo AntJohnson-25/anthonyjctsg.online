@@ -340,6 +340,21 @@ export const STICKERS = {
   ducks: { icon: "🦆", name: "Fed the ducks" },
   summer: { icon: "🏖️", name: "Finished summer break" },
   weekend: { icon: "⛺", name: "Flea market day" },
+  // 2026-12-22: the playground
+  swinghigh: { icon: "🎠", name: "Swung up to the leaves" },
+  swingjump: { icon: "🦘", name: "Jumped off the swing" },
+  slide: { icon: "🛝", name: "Down the slide" },
+  bigslide: { icon: "🎢", name: "Rode the giant slide" },
+  seesaw: { icon: "⚖️", name: "Seesaw team" },
+  merry: { icon: "🎡", name: "Ten times round" },
+  // the laptop
+  laptop: { icon: "💻", name: "Logged on" },
+  gamer: { icon: "🕹️", name: "First game star" },
+  arcade: { icon: "👾", name: "Every star in the arcade" },
+  words: { icon: "🔤", name: "Word whiz" },
+  doodle: { icon: "🖍️", name: "Laptop artist" },
+  dj: { icon: "🎹", name: "Made a beat" },
+  scam: { icon: "🛡️", name: "Caught 3 tricks" },
   // 2026-12-10
   partner: { icon: "🤝", name: "Business partners" },
   cd: { icon: "🏦", name: "Opened a bank CD" },

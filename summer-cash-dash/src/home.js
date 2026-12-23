@@ -7,7 +7,10 @@
 // upstairs bedroom (a girl's room or a boy's room, rebuilt whenever the player's kid changes, with their name over the
 // bed). Mom (mx_f1) cooks at the stove and Dad (mx_m1) sits on the sofa: Run It Up's library bodies.
 //
-// Inside, the view is a dollhouse cut-away: the roof lifts off, the floor above you hides, the walls on the camera's
+// 2026-12-22 (user: "when inside the house it should be a direct camera view, i dont like the aerial view"): the rooms
+// are full height with ceilings now, the front door swings open for you, and homeCam() looks from behind the kid at their
+// own eye level (or through their eyes). The old view, for the record:
+// Inside, the view was a dollhouse cut-away: the roof lifts off, the floor above you hides, the walls on the camera's
 // side drop to a low band and the far walls stay full height (with their windows, pictures and posters).
 //
 // Everything is laid out in the house's own frame: u across (-4.75 .. 4.75), v front-to-back (+3.5 = the front wall,
@@ -21,16 +24,17 @@ import { panel, btn, h } from "./ui.js";
 import { sfx } from "./audio.js";
 
 const HW = 4.75, HD = 3.5, IU = 4.55, IV = 3.3;      // outside half-sizes; inside faces of the walls
-const GF = 0.47, UF = 2.62, TOP = 4.6;               // ground floor top, upstairs floor top, wall top
+const GF = 0.47, UF = 3.42, TOP = 6.17;              // ground floor top, upstairs floor top, wall top
 const DOORW = 0.7, DOORH = 2.45;                     // the doorway: u -0.7 .. 0.7, up to 2.45
 const ST = { u0: -4.55, u1: -3.45, bot: 1.3, top: -2.2 };   // the stairs: a 1.1 m run along the left wall, up toward the back
 const RAILU = -3.35;                                 // upstairs: the railing between the stairwell and the bedroom
-const RISE = UF - GF, RUN = ST.bot - ST.top, NSTEP = 12, R = 0.3;
-const BANDS = { GL: [0.45, 1.15], GH: [1.15, UF], UL: [UF, 3.25], UH: [3.25, TOP] };
+const RISE = UF - GF, RUN = ST.bot - ST.top, NSTEP = 15, R = 0.3;
+const BANDS = { GL: [0.45, 1.15], GH: [1.15, UF], UL: [UF, UF + 0.63], UH: [UF + 0.63, TOP] };
 const SIDES = { front: [0, 1], back: [0, -1], left: [-1, 0], right: [1, 0] };
 const WHITE = 0xffffff, TRIM = 0xf8f9fa;
 
 export const HOME = { built: false, GF, UF };
+let slabG = null, door = null;
 let root, hs, ry = 0, cs = 1, sn = 0, groundIn, upperIn, roof, cover, cover2 = null, bedSex = null, bedName = null;
 const band = {};                                     // band[side][GL|GH|UL|UH] = THREE.Group
 let solidsG = [], solidsU = [];
@@ -210,19 +214,20 @@ function windowOn(side, key, a, y, w, hh, o = {}) {
   const add = (p, dy, sw, sh, sd, col, da = 0) => B.add(GEO.box, p.u + (nu ? 0 : da), y + dy, p.v + (nu ? da : 0), sw, sh, sd, col, rot);
   B.as(SURF.paint);
   add(out(0.04), -0.1, w + 0.24, hh + 0.2, 0.08, WHITE);
-  add(out(0.07), 0, w, hh, 0.06, 0x8ecae6);
+  B.as(SURF.glass); add(out(0.07), 0, w, hh, 0.06, 0x8ecae6); B.as(SURF.paint);
   add(out(0.1), 0, 0.06, hh, 0.04, WHITE); add(out(0.1), hh / 2 - 0.03, w, 0.06, 0.04, WHITE);
   add(out(0.12), -0.16, w + 0.4, 0.08, 0.2, 0xf1f1f1);
   if (o.shutter !== undefined) for (const s of [-1, 1]) add(out(0.06), -0.05, 0.4, hh + 0.1, 0.05, o.shutter, s * (w / 2 + 0.28));
   // inside: the glass a touch brighter (daylight), a white frame, a sill shelf
-  add(ins(0.02), 0, w, hh, 0.03, 0xcdeeff);
+  B.as(SURF.pane); add(ins(0.02), 0, w, hh, 0.03, 0xcdeeff); B.as(SURF.paint);
   add(ins(0.04), -0.06, w + 0.16, 0.06, 0.05, WHITE); add(ins(0.04), hh, w + 0.16, 0.06, 0.05, WHITE);
   for (const s of [-1, 1]) add(ins(0.04), -0.06, 0.07, hh + 0.12, 0.05, WHITE, s * (w / 2 + 0.04));
   add(ins(0.04), hh / 2 - 0.025, w, 0.05, 0.03, WHITE); add(ins(0.04), 0, 0.05, hh, 0.03, WHITE);
   add(ins(0.08), -0.12, w + 0.3, 0.06, 0.16, WHITE);
   if (o.curtain !== undefined) {
+    B.as(SURF.cloth);
     for (const s of [-1, 1]) for (let k = 0; k < 4; k++) add(ins(0.1 + (k % 2) * 0.03), -0.25, 0.1, hh + 0.4, 0.05, o.curtain, s * (w / 2 + 0.05 + k * 0.08));
-    B.add(HG.cyl, ins(0.14).u, y + hh + 0.18, ins(0.14).v, 0.025, w + 0.9, 0.025, 0x8d6e63, rot, 0, Math.PI / 2);
+    B.add(HG.cyl, ins(0.14).u, y + hh + 0.18, ins(0.14).v, 0.025, w + 0.9, 0.025, 0x8d6e63, rot, 0, Math.PI / 2); B.as(SURF.paint);
   }
 }
 function buildRoof() {
@@ -257,7 +262,6 @@ function fridgeDoor(g) {
   for (let k = 0; k < 3; k++) mesh(new THREE.SphereGeometry(0.04, 12, 10), M(0xffd60a), 0.24 + (k % 2) * 0.06, GF + 0.47, 0.44 + k * 0.03, 1.2, 1, 1, inside);   // lemons
   mesh(BOX, M(0xffc300), -0.2, GF + 0.12, 0.46, 0.18, 0.08, 0.1, inside);      // cheese
   for (let k = 0; k < 3; k++) mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.07, 14), M([0xff8fab, 0xc77dff, 0x8ac926][k]), 0.05 + k * 0.08, GF + 0.12, 0.46, 1, 1, 1, inside);   // yogurt
-  const light = new THREE.PointLight(0xdff3ff, 0, 1.6); light.position.set(0, GF + 1.0, 0.7); inside.add(light);
   // the door: hinged on the +x edge, the handle on the free edge
   const hinge = new THREE.Group(); hinge.position.set(0.44, 0, 0.39); F.add(hinge);
   const white = M(0xf1f3f5);
@@ -266,14 +270,30 @@ function fridgeDoor(g) {
   for (const [x, c] of [[-0.6, 0xe63946], [-0.45, 0x2a9d8f], [-0.3, 0xffbe0b]]) mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.16, 12), M(c), x, GF + 0.36, -0.05, 1, 1, 1, hinge);
   mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.4, 12), M(0xadb5bd), -0.77, GF + 0.75, 0.07, 1, 1, 1, hinge);
   for (const [x, y, c] of [[-0.34, 0.95, 0x3a86ff], [-0.24, 0.75, 0x8ac926]]) mesh(BOX, M(c), x, GF + y, 0.055, 0.12, 0.12, 0.02, hinge);
-  return { group: F, hinge, inside, light, k: 0, want: 0,
+  return { group: F, hinge, inside, k: 0, want: 0,
     open(k) { this.want = k; },
     update(dt) {
       if (this.k === this.want) return;
       this.k += Math.sign(this.want - this.k) * Math.min(Math.abs(this.want - this.k), dt * 2.6);
       hinge.rotation.y = this.k * 1.85;
-      inside.visible = this.k > 0.02; light.intensity = this.k * 1.2;
+      inside.visible = this.k > 0.02;
     } };
+}
+
+// ---------------------------------------------------------------- the front door (2026-12-22)
+// Hinged on the right-hand jamb, it swings into the room as you come up to it, from either side, and shuts behind you.
+function frontDoor() {
+  const F = new THREE.Group(), B = new Batch(), w = DOORW * 2 - 0.05, hh = DOORH - GF - 0.03; F.position.set(DOORW - 0.02, GF, HD - 0.12);
+  B.as(SURF.wood); B.box(-w / 2, 0, 0, w, hh, 0.06, 0xc1442e);
+  for (const f of [-1, 1]) {
+    for (const x of [-w * 0.27, -w * 0.73]) { B.box(x, 0.14, f * 0.032, w * 0.36, 0.62, 0.012, 0xa63a28); B.box(x, 0.18, f * 0.038, w * 0.3, 0.54, 0.012, 0xcf5a42); }
+    B.as(SURF.glass); B.box(-w / 2, 1.08, f * 0.031, w * 0.66, 0.6, 0.01, 0x9fd3f0); B.as(SURF.paint);
+    for (const x of [-w * 0.17, -w * 0.83]) B.box(x, 1.04, f * 0.036, 0.05, 0.68, 0.02, WHITE);
+    for (const y of [1.04, 1.67, 1.355]) B.box(-w / 2, y, f * 0.036, w * 0.7, 0.05, 0.02, WHITE);
+    B.as(SURF.metal); B.add(HG.ball, -w + 0.12, 0.92, f * 0.08, 0.042, 0.042, 0.042, 0xffd166); B.add(HG.disc, -w + 0.12, 0.92, f * 0.03, 0.055, 0.012, 0.055, 0xd4af37, 0, Math.PI / 2); B.as(SURF.wood);
+  }
+  F.add(B.build(vcMat()));
+  return { group: F, k: 0, update(dt, want) { if (this.k === want) return; this.k += Math.sign(want - this.k) * Math.min(Math.abs(want - this.k), dt * 2.4); const e = this.k * this.k * (3 - 2 * this.k); F.rotation.y = e * 1.62; } };
 }
 
 // ---------------------------------------------------------------- the ground floor
@@ -282,7 +302,7 @@ function buildGround() {
   const box = (u0, u1, v0, v1) => solids.push({ u0, u1, v0, v1 });
   const circ = (u, v, r) => solids.push({ c: true, u, v, r });
   // ---- floor: oak boards, a tiled kitchen
-  B.as(SURF.wood);
+  B.as(SURF.floor);
   const OAK = [0xc49a6c, 0xbd9260, 0xc8a274, 0xb98c5a, 0xc39868];
   for (let v = -IV, i = 0; v < IV - 0.01; v += 0.24, i++) B.box(0, GF - 0.06, v + 0.12, IU * 2, 0.06, 0.235, OAK[(i * 3) % OAK.length]);
   B.as(SURF.paint);
@@ -309,7 +329,7 @@ function buildGround() {
   card(g, rugTex("living"), 3.0, 2.5, null, 2.75, 1.6, { y: GF + 0.005 });
   {  // sofa, facing +u (the TV)
     const S = at(B, 1.9, 1.6, Math.PI / 2), C = 0x4f6d7a, C2 = 0x5d7f8d;
-    B.as(SURF.paint);
+    B.as(SURF.cloth);
     S(HG.soft, 0, GF + 0.1, -0.05, 2.3, 0.35, 0.9, C);                          // base
     for (const x of [-0.72, 0, 0.72]) S(HG.softer, x, GF + 0.42, 0.05, 0.7, 0.18, 0.72, C2);   // seat cushions
     for (const x of [-0.72, 0, 0.72]) S(HG.softer, x, GF + 0.45, -0.38, 0.7, 0.62, 0.22, C2, 0, -0.12);   // back cushions
@@ -346,7 +366,7 @@ function buildGround() {
   }
   {  // armchair (yellow) by the front window with a reading lamp and a side table
     const A = at(B, -2.0, 1.6, Math.PI / 2 + 0.35), Y = 0xf4a261;
-    B.as(SURF.paint);
+    B.as(SURF.cloth);
     A(HG.soft, 0, GF + 0.12, 0, 0.95, 0.3, 0.85, Y); A(HG.softer, 0, GF + 0.42, 0.05, 0.7, 0.16, 0.65, 0xf6b27a);
     A(HG.soft, 0, GF + 0.12, -0.36, 0.95, 0.82, 0.18, Y); for (const s of [-1, 1]) A(HG.soft, s * 0.42, GF + 0.12, 0, 0.16, 0.55, 0.85, Y);
     A(HG.softer, 0, GF + 0.55, -0.2, 0.4, 0.34, 0.12, 0x2a9d8f, 0, -0.25);
@@ -373,10 +393,7 @@ function buildGround() {
     circ(-1.25, 3.05, 0.25);
     B.as(SURF.paint); B.box(0, GF, 2.75, 1.3, 0.012, 0.7, 0x6a994e);              // the door mat
     for (const [x, c] of [[-0.55, 0xff006e], [-0.35, 0xff006e], [0.45, 0x3a86ff], [0.65, 0x3a86ff]]) B.add(HG.soft, -2.0 + x * 0.6, GF, 3.08, 0.12, 0.09, 0.28, c);
-    // the front door, swung open into the room against the wall
-    B.as(SURF.wood); B.box(DOORW - 0.04, GF, IV - 0.66, 0.07, 2.0, 1.3, 0x8b5a2b);
-    for (const y of [0.3, 1.1]) B.box(DOORW - 0.08, GF + y, IV - 0.66, 0.02, 0.6, 1.0, 0x7a4b25);
-    B.add(HG.ball, DOORW - 0.12, GF + 0.95, IV - 1.2, 0.04, 0.04, 0.04, 0xffd166);
+    // (the front door is its own hinged part: frontDoor)
   }
   // ---- kitchen (back): counters with a sink and a stove, upper cabinets on the wall, a fridge, a round table
   {
@@ -503,14 +520,23 @@ export function setBedroom(sex, name, bunk = bedBunk) {
   // walls (UL low band, UH high band) with this room's paint, windows with curtains
   for (const side in SIDES) { wallBand(side, "UL", hs.wall, T.wall); wallBand(side, "UH", hs.wall, T.wall); }
   const shut = shade(hs.roof, 0.8);
-  for (const a of [-2.95, 2.95]) { windowOn("front", "UH", a, 3.3, 1.2, 0.95, { shutter: shut, curtain: T.curtain }); windowOn("back", "UH", a, 3.3, 1.2, 0.95, { curtain: T.curtain }); }
-  windowOn("right", "UH", -1.9, 3.3, 1.1, 0.95, { curtain: T.curtain });
+  for (const a of [-2.95, 2.95]) { windowOn("front", "UH", a, UF + 0.68, 1.2, 1.15, { shutter: shut, curtain: T.curtain }); windowOn("back", "UH", a, UF + 0.68, 1.2, 1.15, { curtain: T.curtain }); }
+  windowOn("right", "UH", -1.9, UF + 0.68, 1.1, 1.15, { curtain: T.curtain });
   // the floor: a slab with the stairwell open, carpet in the room, oak on the landing; the railing round the stairwell
   B.as(SURF.paint);
-  B.box((ST.u1 + IU) / 2, UF - 0.15, 0, IU - ST.u1, 0.15, IV * 2, 0xfdfcf7);
-  B.box((ST.u0 + ST.u1) / 2, UF - 0.15, (ST.top - IV) / 2, ST.u1 - ST.u0, 0.15, ST.top + IV, 0xfdfcf7);
-  B.box((ST.u0 + ST.u1) / 2, UF - 0.15, (ST.bot + IV) / 2, ST.u1 - ST.u0, 0.15, IV - ST.bot, 0xfdfcf7);
-  B.box((RAILU + IU) / 2, UF, (ST.top + IV) / 2, IU - RAILU, 0.01, IV - ST.top, T.carpet);
+  const SB = new Batch(); SB.as(SURF.paint);   // the slab is the ground floor's ceiling: its own mesh, seen from both floors
+  SB.box((ST.u1 + IU) / 2, UF - 0.15, 0, IU - ST.u1, 0.15, IV * 2, 0xfffdf8);
+  SB.box((ST.u0 + ST.u1) / 2, UF - 0.15, (ST.top - IV) / 2, ST.u1 - ST.u0, 0.15, ST.top + IV, 0xfffdf8);
+  SB.box((ST.u0 + ST.u1) / 2, UF - 0.15, (ST.bot + IV) / 2, ST.u1 - ST.u0, 0.15, IV - ST.bot, 0xfffdf8);
+  // ceiling lights: two in the living room, one over the kitchen table, one up here
+  for (const [u, v] of [[2.6, 1.6], [-0.9, 1.5]]) { SB.add(HG.disc, u, UF - 0.19, v, 0.24, 0.04, 0.24, 0xffffff); SB.add(HG.ball, u, UF - 0.2, v, 0.2, 0.09, 0.2, 0xfff3d1); }
+  SB.add(HG.cyl, 1.6, UF - 0.75, -1.1, 0.012, 0.6, 0.012, 0x333333); SB.add(HG.cone, 1.6, UF - 0.95, -1.1, 0.26, 0.22, 0.26, 0xe76f51); SB.add(HG.ball, 1.6, UF - 0.93, -1.1, 0.08, 0.08, 0.08, 0xfff3d1);
+  if (slabG) { root.remove(slabG); disposeTree(slabG); }
+  slabG = SB.build(vcMat()); root.add(slabG);
+  B.as(SURF.paint);
+  B.box(0, TOP - 0.1, 0, HW * 2 - 0.1, 0.05, HD * 2 - 0.1, 0xfffdf8);                                 // the bedroom's ceiling
+  B.add(HG.disc, 0.6, TOP - 0.14, 0.5, 0.26, 0.04, 0.26, 0xffffff); B.add(HG.ball, 0.6, TOP - 0.15, 0.5, 0.21, 0.1, 0.21, 0xfff3d1);
+  B.as(SURF.cloth); B.box((RAILU + IU) / 2, UF, (ST.top + IV) / 2, IU - RAILU, 0.01, IV - ST.top, T.carpet);
   B.as(SURF.wood);
   for (let v = -IV, i = 0; v < ST.top - 0.01; v += 0.22, i++) B.box(0, UF - 0.005, v + 0.11, IU * 2, 0.012, 0.215, [0xc49a6c, 0xbd9260, 0xc8a274][i % 3]);
   B.as(SURF.paint);
@@ -535,7 +561,7 @@ export function setBedroom(sex, name, bunk = bedBunk) {
       B.add(GEO.box, IU - 0.115, UF + 0.6, cv, 0.02, 0.16, W - 0.1, 0x3a86ff); B.add(GEO.box, IU - 0.115, UF + 0.8, cv, 0.02, 0.06, W - 0.1, 0xffffff);
     }
     B.add(GEO.box, BED.u0 + 0.05, UF, cv, 0.1, 0.62, W + 0.16, T.wood);                          // footboard
-    B.as(SURF.paint);
+    B.as(SURF.cloth);
     B.add(HG.soft, cu, UF + 0.36, cv, L - 0.12, 0.24, W - 0.04, T.sheet);                         // mattress
     B.add(HG.softer, cu - 0.32, UF + 0.56, cv, L - 0.7, 0.08, W + 0.06, T.quilt);                  // quilt (turned down)
     B.add(GEO.box, BED.u0 + 0.12, UF + 0.6, cv, 0.04, 0.02, W, T.quilt2);
@@ -548,7 +574,7 @@ export function setBedroom(sex, name, bunk = bedBunk) {
       B.as(SURF.wood);
       for (const uu of [BED.u0 + 0.06, BED.u1 - 0.06]) for (const vv of [BED.v0 + 0.02, BED.v1 - 0.02]) B.add(HG.cyl, uu, UF, vv, 0.055, BUNK.post, 0.055, T.wood2);
       B.add(HG.soft, cu, BUNK.y, cv, L, 0.18, W + 0.08, T.wood);                                       // upper frame
-      B.as(SURF.paint);
+      B.as(SURF.cloth);
       B.add(HG.soft, cu, BUNK.y + 0.14, cv, L - 0.12, 0.2, W - 0.04, T.sheet);                           // upper mattress
       B.add(HG.softer, cu - 0.32, BUNK.top - 0.02, cv, L - 0.7, 0.08, W + 0.06, BUNK.quilt);             // the cousin's quilt
       for (let k = 0; k < 4; k++) B.add(GEO.box, cu - 0.9 + k * 0.42, BUNK.top + 0.055, cv, 0.08, 0.008, W + 0.02, 0xffffff);
@@ -564,13 +590,13 @@ export function setBedroom(sex, name, bunk = bedBunk) {
     // the cover over a lying kid (hidden until you lie down)
     // 2026-12-10 round 3 (user): "the blanket should cover the character, not semi-glitched with the clothes showing
     // through." The quilt is a full mound now (0.62 tall, the bed's full width, feet to shoulders), well over a lying body.
-    const cb = new Batch(); cb.as(SURF.paint);
+    const cb = new Batch(); cb.as(SURF.cloth);
     const qL = L - 0.58, qu = BED.u0 + 0.06 + qL / 2;   // feet to the neck (the head sits at u1-0.32)
     cb.add(HG.softer, qu, BED.top - 0.06, cv, qL, 0.62, W + 0.04, T.quilt);
     cb.add(HG.soft, BED.u0 + 0.06 + qL - 0.12, BED.top + 0.36, cv, 0.24, 0.24, W + 0.06, T.quilt2);   // the turned-down top
     cover = cb.build(vcMat()); cover.visible = false; g.add(cover);
     if (bunk) {   // the same for the cousin up top
-      const cb2 = new Batch(); cb2.as(SURF.paint);
+      const cb2 = new Batch(); cb2.as(SURF.cloth);
       cb2.add(HG.softer, qu, BUNK.top - 0.06, cv, qL, 0.62, W + 0.04, BUNK.quilt);
       cb2.add(HG.soft, BED.u0 + 0.06 + qL - 0.12, BUNK.top + 0.36, cv, 0.24, 0.24, W + 0.06, 0xffffff);
       cover2 = cb2.build(vcMat()); cover2.visible = false; g.add(cover2);
@@ -642,7 +668,7 @@ export function setBedroom(sex, name, bunk = bedBunk) {
   }
   // ---- the play corner: a bean bag, plushies or a ball + a toy chest
   {
-    B.as(SURF.paint);
+    B.as(SURF.cloth);
     B.add(HG.softer, -2.15, UF, 1.65, 0.95, 0.55, 0.95, T.bag, 0.4); B.add(HG.softer, -2.3, UF + 0.25, 1.85, 0.75, 0.55, 0.32, T.bag, 0.4, -0.3);
     circ(-2.15, 1.65, 0.55);
     if (sex === "f") {   // a teddy bear and a bunny
@@ -678,7 +704,7 @@ export function setBedroom(sex, name, bunk = bedBunk) {
       band[sd].UH.add(im);
     }
     // butterflies on the left wall over the stairwell
-    for (const [a, y, c] of [[-1.5, 3.9, 0xc77dff], [-0.9, 4.15, 0xff8fc8], [-0.2, 3.85, 0x7bdff2]]) {
+    for (const [a, y, c] of [[-1.5, UF + 1.28, 0xc77dff], [-0.9, UF + 1.53, 0xff8fc8], [-0.2, UF + 1.23, 0x7bdff2]]) {
       const bb = bandBatch("left", "UH"); bb.as(SURF.paint);
       for (const s of [-1, 1]) bb.add(HG.ball, -IU + 0.02, y, a + s * 0.07, 0.01, 0.08, 0.07, c);
     }
@@ -747,6 +773,7 @@ export function buildHome(scene, colliders) {
   for (const [side, a, y, kind] of photos) card(band[side].GH, photoTex(kind), 0.42, 0.34, side, a, y);
   roof = buildRoof(); root.add(roof);
   groundIn = buildGround(); root.add(groundIn);
+  door = frontDoor(); root.add(door.group);
   scene.add(root);
   HOME.built = true;
   setBedroom("f", "");
@@ -775,14 +802,14 @@ export function enterHome(G) {
 export function leaveHome(G, player, toPath) {
   if (!G.home) return;
   if (G.home.lying) getUp(G, player);
-  G.home = null;
+  G.home = null; G.view = null;
   if (toPath) { const p = toW(0, HD + 1.2); G.pos.x = p.x; G.pos.z = p.z; G.yaw = yawW(0); }
-  homeView(G, null);
+  homeView(G);
 }
 // the 🏠 button on the front path: step through the door and walk on into the living room
 export function walkIn(G) {
   const p = toW(0, IV - 0.1); G.pos.x = p.x; G.pos.z = p.z; G.yaw = yawW(Math.PI);
-  enterHome(G); G.home.y = GF * 0.5; G.home.path = [{ u: 0, v: 2.2 }];
+  G.camYaw = G.yaw + Math.PI; enterHome(G); G.home.y = GF * 0.5; G.home.path = [{ u: 0, v: 2.2 }];
 }
 export function homeDoorPos() { return { ...toW(0, HD + 2.0), yaw: yawW(0) }; }
 export const homeY = (G) => (G.home ? G.home.y : 0);
@@ -846,36 +873,77 @@ export function homeWalkTarget(G) {
   return w;
 }
 
-// ---------------------------------------------------------------- the dollhouse view
-let lastView = "";
-// Called every frame: what of the house shows, from where the camera is. G.home null = from outside (all of it).
-export function homeView(G, camera) {
+// ---------------------------------------------------------------- the view inside: your own eyes' height
+// Everything of the house shows. Called every frame: the front door, which floor's furniture to draw, and whether the
+// town outside can be skipped (HOME.shut: you're in and the door is shut, so nothing out there can be seen).
+let lastView = "", lastPlace = null;
+export function homeView(G, dt = 0) {
   if (!HOME.built) return;
-  const H = G.home;
-  if (!H || !camera) {
-    if (lastView === "out") return;
-    lastView = "out"; HOME.hideGarage = false;
-    for (const side in band) for (const key in BANDS) band[side][key].visible = true;
-    roof.visible = true; if (upperIn) upperIn.visible = false; if (cover) cover.visible = false;
-    return;
+  const H = G.home, P = toL(G.pos.x, G.pos.z);
+  const nearDoor = !G.driving && Math.abs(P.u) < 1.3 && P.v > IV - 1.35 && P.v < HD + 2.3 && !(H && H.zone !== "g") && !G.evening;
+  if (door) door.update(dt, nearDoor ? 1 : 0);
+  HOME.shut = !!(H && door && door.k < 0.02);
+  const up = !!H && (H.zone !== "g" || P.u < -1.2);
+  const key = (H ? "in" : "out") + up;
+  if (key !== lastView) {
+    lastView = key;
+    if (upperIn) upperIn.visible = up;
+    if (slabG) slabG.visible = !!H;
+    if (cover && !(H && H.lying)) cover.visible = false;
+    // the sun comes in as if the roof and walls weren't there (rooms full of light); the furniture still throws shadows
+    const shell = (o) => o && o.traverse((m) => { if (m.isMesh) m.castShadow = !H; });
+    shell(roof); shell(slabG); for (const sd in band) for (const k in BANDS) shell(band[sd][k]);
+    if (upperIn) upperIn.traverse((m) => { if (m.isMesh) m.castShadow = H && H.zone !== "g"; });
   }
-  const up = H.zone === "u" || (H.zone === "s" && H.y > GF + 1.2);
-  const P = toL(G.pos.x, G.pos.z), C = toL(camera.position.x, camera.position.z);
-  const near = {};
-  for (const side in SIDES) { const [nu, nv] = SIDES[side]; near[side] = (C.u - P.u) * nu + (C.v - P.v) * nv > 0.3; }
-  const key = (up ? "u" : "g") + Object.keys(SIDES).map((s) => (near[s] ? 1 : 0)).join("");
-  if (key === lastView) return;
-  lastView = key;
-  // the garage stands off the house's left wall: its roof comes off too when the camera looks in over it
-  HOME.hideGarage = near.left;
-  roof.visible = false;
-  if (upperIn) upperIn.visible = up;
-  for (const side in band) {
-    band[side].GL.visible = true;
-    band[side].GH.visible = up || !near[side];
-    band[side].UL.visible = up;
-    band[side].UH.visible = up && !near[side];
+}
+// things taller than your eyes: the camera stays out of them (house frame, with their tops)
+const tall = () => [
+  [3.68, IU, -2.38, -1.42, GF + 2], [0.2, 3.65, -IV, -2.9, GF + 2.2], [-1.5, -1.0, 2.8, IV, GF + 1.8], [1.45, 2.05, 0.45, 2.75, GF + 1],
+  [-0.02, 1.12, -IV, -2.9, UF + 1.65], [BED.u0 - 0.1, IU, BED.v0 - 0.05, BED.v1 + 0.05, bedBunk ? UF + 2.6 : UF + 0.8], [1.95, 3.35, -IV, -2.78, UF + 1.4]
+];
+function blocked(u, v, y, T) {
+  if (Math.abs(u) > IU - 0.16 || Math.abs(v) > IV - 0.16 || y > TOP - 0.24 || y < GF + 0.15) return true;
+  const well = u < ST.u1 + 0.04 && v > ST.top && v < ST.bot;
+  if (!well && y > UF - 0.28 && y < UF + 0.14) return true;                                              // the floor between
+  if (u < ST.u1 + 0.12 && v < ST.bot + 0.1 && v > ST.top - 0.1 && y < GF + (ST.bot - v) / RUN * RISE + 0.22) return true;   // the stairs
+  for (const b of T) if (u > b[0] - 0.12 && u < b[1] + 0.12 && v > b[2] - 0.12 && v < b[3] + 0.12 && y < b[4] && y > (b[4] > UF + 0.3 ? UF - 0.2 : 0)) return true;
+  return false;
+}
+// The indoor camera: over the kid's shoulder at head height, pulled in when a wall or a tall thing is behind you; right
+// up against something (or with G.eyes on) you look through the kid's own eyes. Returns { pos, look, eyes }.
+const CAMV = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 66, k: 10, eyes: false };
+let camD = 2.4;
+export function homeCam(G, player, dt) {
+  const H = G.home; if (!H) return null;
+  const P = toL(G.pos.x, G.pos.z), hgt = player.height || 1.6, T = tall();
+  const toWorld = (o, u, v, y) => { const w = toW(u, v); o.set(w.x, y, w.z); };
+  if (H.lying) { toWorld(CAMV.pos, 0.95, -0.95, UF + 1.55); toWorld(CAMV.look, 3.5, 0.65, UF + 0.7); CAMV.eyes = false; return CAMV; }
+  const yaw = G.camYaw - ry, pit = clamp(G.inPitch ?? 0.12, -0.6, 0.75);                                    // (house frame)
+  const du = Math.sin(yaw), dv = Math.cos(yaw), head = H.y + hgt * 0.9;
+  const eyes = !!G.eyes;
+  const want = eyes ? 0 : clamp(2.5 + (G.zoom || 0) * 0.15, 1.5, 3.4), su = dv * 0.3, sv = -du * 0.3;       // a little over the shoulder
+  let free = 0;
+  if (!eyes) for (let d = 0.1; d <= want + 0.01; d += 0.1) {
+    const k = Math.min(1, d / 1.2);
+    if (blocked(P.u + du * d * Math.cos(pit) + su * k, P.v + dv * d * Math.cos(pit) + sv * k, head + 0.12 * k + Math.sin(pit) * d, T)) break;
+    free = d;
   }
+  camD = free < camD ? free : camD + (free - camD) * Math.min(1, dt * 4);
+  CAMV.eyes = eyes || camD < 0.75;
+  if (CAMV.eyes) {
+    toWorld(CAMV.pos, P.u - du * 0.1, P.v - dv * 0.1, H.y + hgt * 0.93);
+    toWorld(CAMV.look, P.u - du * 2 * Math.cos(pit), P.v - dv * 2 * Math.cos(pit), H.y + hgt * 0.93 - Math.sin(pit) * 2);
+  } else {
+    const k = Math.min(1, camD / 1.2);
+    toWorld(CAMV.pos, P.u + du * camD * Math.cos(pit) + su * k, P.v + dv * camD * Math.cos(pit) + sv * k, head + 0.12 * k + Math.sin(pit) * camD);
+    toWorld(CAMV.look, P.u - du * 1.2 + su * k, P.v - dv * 1.2 + sv * k, head - 0.12 - Math.sin(pit) * 1.0);
+  }
+  return CAMV;
+}
+// a fixed shot inside the house for a scene (dinner, the couch): eye and target in the house frame
+export function roomShot(u, v, y, tu, tv, ty, fov = 60) {
+  const a = toW(u, v), b = toW(tu, tv);
+  return { pos: new THREE.Vector3(a.x, y, a.z), look: new THREE.Vector3(b.x, ty, b.z), fov, k: 5 };
 }
 
 // ---------------------------------------------------------------- lying down in bed

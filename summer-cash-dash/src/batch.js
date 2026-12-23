@@ -4,18 +4,18 @@
 // new Batch({ cell: 34 }) splits the result into square chunks so the camera and the sun's shadow pass can skip
 // the parts of town that are off screen.
 import * as THREE from "three";
-import { townMaterial } from "./look.js";
+import { townMaterial, leafMaterial } from "./look.js";
 
 export const GEO = {
   box: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),          // origin at the bottom centre
-  cyl: new THREE.CylinderGeometry(1, 1, 1, 12).translate(0, 0.5, 0),
-  cyl6: new THREE.CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0),
-  cyl8: new THREE.CylinderGeometry(1, 1, 1, 8).translate(0, 0.5, 0),
-  cone: new THREE.ConeGeometry(1, 1, 10).translate(0, 0.5, 0),
+  cyl: new THREE.CylinderGeometry(1, 1, 1, 18).translate(0, 0.5, 0),
+  cyl6: new THREE.CylinderGeometry(1, 1, 1, 9).translate(0, 0.5, 0),
+  cyl8: new THREE.CylinderGeometry(1, 1, 1, 12).translate(0, 0.5, 0),
+  cone: new THREE.ConeGeometry(1, 1, 16).translate(0, 0.5, 0),
   pyr: new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0),   // square pyramid (hip roof)
   ico: new THREE.IcosahedronGeometry(1, 0),
   ico1: new THREE.IcosahedronGeometry(1, 1),
-  ball: new THREE.SphereGeometry(1, 10, 8),
+  ball: new THREE.SphereGeometry(1, 16, 12),
   wedge: (() => {                                                       // ramp: a box whose top slopes up toward +x
     const g = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     const p = g.attributes.position;
@@ -24,22 +24,27 @@ export const GEO = {
     return g;
   })()
 };
-// Leaf clumps: an icosphere with its vertices pushed in and out a little, so trees read as lumpy foliage, not gems.
+// Leaf clumps: a smooth, lumpy ball. Shared corners (162 of them) with their own smooth normals: rounder than the old
+// faceted one and fewer points to draw. The leaf material (look.js) bites its outline into leaves.
 GEO.leaf = (() => {
-  const g = new THREE.IcosahedronGeometry(1, 1);
-  const p = g.attributes.position, v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    const k = 1 + 0.13 * Math.sin(v.x * 5.1 + v.y * 3.7) * Math.cos(v.z * 4.3 - v.y * 2.1);
-    p.setXYZ(i, v.x * k, v.y * k, v.z * k);
+  const src = new THREE.IcosahedronGeometry(1, 2).attributes.position, v = new THREE.Vector3(), n = new THREE.Vector3();
+  const seen = new Map(), pos = [], nor = [], idx = [];
+  const lump = (d) => 1 + 0.15 * Math.sin(d.x * 5.1 + d.y * 3.7) * Math.cos(d.z * 4.3 - d.y * 2.1) + 0.05 * Math.sin(d.x * 11 + d.z * 9);
+  for (let i = 0; i < src.count; i++) {
+    v.fromBufferAttribute(src, i).normalize();
+    const k = v.x.toFixed(3) + v.y.toFixed(3) + v.z.toFixed(3);
+    if (!seen.has(k)) { const r = lump(v); seen.set(k, pos.length / 3); pos.push(v.x * r, v.y * r, v.z * r); n.copy(v).multiplyScalar(0.8).add(new THREE.Vector3(v.x * r * r, v.y * r * r, v.z * r * r)).normalize(); nor.push(n.x, n.y, n.z); }
+    idx.push(seen.get(k));
   }
-  g.computeVertexNormals();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
   return g;
 })();
 
 // Surface kinds (look.js draws them): plain paint, grass, asphalt, concrete slabs, lap siding, roof shingles, wood,
-// plaza pavers, stone, leaves, stucco, bark, water, sand, brick.
-export const SURF = { paint: 0, grass: 1, asphalt: 2, concrete: 3, siding: 4, shingle: 5, wood: 6, paver: 7, stone: 8, leaf: 9, stucco: 10, bark: 11, water: 12, sand: 13, brick: 14 };
+// plaza pavers, stone, leaves, stucco, bark, water, sand, brick; 2026-12-22: window glass (from outside), daylight
+// panes (a window seen from inside), metal, cloth, polished floor.
+export const SURF = { paint: 0, grass: 1, asphalt: 2, concrete: 3, siding: 4, shingle: 5, wood: 6, paver: 7, stone: 8, leaf: 9, stucco: 10, bark: 11, water: 12, sand: 13, brick: 14, glass: 15, pane: 16, metal: 17, cloth: 18, floor: 19 };
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const _n = new THREE.Vector3(), _nm = new THREE.Matrix3(), _c = new THREE.Color();
@@ -52,7 +57,7 @@ export class Batch {
   // Add a shape. y is the bottom for box/cyl/cone/pyr (they sit on their base), the centre for ico/ball.
   add(geo, x, y, z, sx, sy, sz, color, ry = 0, rx = 0, rz = 0) {
     // flat ground (flat()) goes in its own meshes that take shadows but never cast them
-    const key = (this.cell ? Math.floor(x / this.cell) + "," + Math.floor(z / this.cell) : "0") + (this.ground ? "g" : "");
+    const key = (this.cell ? Math.floor(x / this.cell) + "," + Math.floor(z / this.cell) : "0") + (this.ground ? "g" : this.k === 9 ? "l" : "");   // (leaves: their own meshes, for the leaf material)
     const C = this.ch[key] || (this.ch[key] = chunk());
     _e.set(rx, ry, rz, "YXZ"); _q.setFromEuler(_e);     // tilt in the shape's own frame first, then turn it (yaw)
     _m.compose(_v.set(x, y, z), _q, _s.set(sx, sy, sz));
@@ -82,7 +87,7 @@ export class Batch {
       g.setAttribute("surf", new THREE.Float32BufferAttribute(C.srf, 1));
       g.setIndex(C.n > 65535 ? new THREE.Uint32BufferAttribute(C.idx, 1) : new THREE.Uint16BufferAttribute(C.idx, 1));
       g.computeBoundingSphere();
-      const mesh = new THREE.Mesh(g, mat);
+      const mesh = new THREE.Mesh(g, key.endsWith("l") && mat === townMaterial() ? leafMaterial() : mat);
       mesh.matrixAutoUpdate = false;
       mesh.castShadow = !key.endsWith("g"); mesh.receiveShadow = true;
       return mesh;

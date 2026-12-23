@@ -5,6 +5,7 @@
 //             as "go home") lead you round the client's block on the sidewalks and back to their door.
 // Every job (these and the mini-game ones) ends with a handshake with the client (Run It Up's shake_1 / shake_2 pair,
 // 1.8x, cut before the slow settle: ~1.9 s), then the pay.
+import { LOOK } from "../look.js";
 import * as THREE from "three";
 import { G } from "../ctx.js";
 import { house, yard } from "../town.js";
@@ -105,7 +106,7 @@ export function startFieldJob(type, client, finish) {
 }
 export function cancelFieldJob() {
   const j = G.job; if (!j) return;
-  G.job = null;
+  G.job = null; LOOK.hole.value.set(1, 1, 0, 0);
   if (j.top) j.top.visible = true;   // the garage roof comes back
   // helpers put down their watering can / let go of their mower
   for (const me of j.helpers || []) { dropCan(me); if (me.pushing && me.actor && me.actor.carry) me.actor.carry(null); me.pushing = ""; me.go = false; me.dog = null; }
@@ -507,6 +508,7 @@ async function mowLawn(j) {
   const mesh = new THREE.InstancedMesh(tuftGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), cells.length);
   cells.forEach((c, i) => setTuft(mesh, i, c));
   scene.add(mesh); j.parts.push(mesh);
+  LOOK.hole.value.set(x0 - 0.4, Math.min(z0, z1) - 0.4, x1 + 0.4, Math.max(z0, z1) + 0.4);   // (the grass that follows you keeps off it)
   j.cells = cells; j.grass = mesh; j.left = cells.length; j.Ylawn = Y;
   // three rows, each with a glowing start spot on the outer side; tap -> push the mower down to the other end
   const sx = Y.dir > 0 ? x1 : x0, ex = Y.dir > 0 ? x0 : x1;

@@ -175,7 +175,7 @@ function attachBody(a, def, M) {
   const b = new Body(M, def.sex, def.h);
   if (a.body) { b.body.visible = a.body.visible; a.root.remove(a.body); }
   a.root.add(b.body);
-  a.body = b.body; a.hero = b; a.height = def.h; a.bodyId = def.id;
+  a.body = b.body; a.hero = b; a.mesh = b.mesh; a.height = def.h; a.bodyId = def.id;
   a.update = (dt, speed = 0) => {
     if (b.body.visible) b.update(dt, speed);    // hidden far away: no point posing it
     if (a.emoteS) {

@@ -17,6 +17,7 @@ import { loadVehicle, makeVehicle, vehicleReady } from "./vehicles.js";
 import { panel, h, btn, coin, toast, closeAll } from "./ui.js";
 import { sfx } from "./audio.js";
 import { addVehicles } from "./solid.js";
+import { remoteRide, remoteOff, ridePushed } from "./playground.js";
 import { rhythmGame, memoryView } from "./evegames.js";
 import { DANCES } from "./hustles/influencer.js";
 
@@ -51,6 +52,8 @@ export function driveRemote(o, pkt, dt) {
   // how old the update is = time since it arrived + the trip over (half the measured round trip, up to 0.2 s)
   const p = a.root.position, since = pkt.at ? (now() - pkt.at) / 1000 : 0, trip = Math.min(0.2, (LINK.rtt || 0) / 2000);
   const fresh = since < AHEAD, ah = Math.min(since + trip, AHEAD + trip);
+  if (Array.isArray(pkt.rd) && remoteRide(o, pkt.rd, Math.min(since + trip, 0.6), dt)) return;
+  remoteOff(o);
   const vx = fresh ? pkt.vx || 0 : 0, vz = fresh ? pkt.vz || 0 : 0, vr = fresh ? pkt.vr || 0 : 0;
   // where they are now = the last update + its velocity x how old it is
   const tx = pkt.x + (pkt.vx || 0) * ah, tz = pkt.z + (pkt.vz || 0) * ah, tr = pkt.r + (pkt.vr || 0) * ah;
@@ -128,14 +131,15 @@ function myPacket() {
   const pk = { n: ++ME.n, x: +G.pos.x.toFixed(2), z: +G.pos.z.toFixed(2), y: +(pl.root.position.y || 0).toFixed(2), r: +r.toFixed(3), sp: +(G.lastSpeed || 0).toFixed(2),
     vx: +vx.toFixed(2), vz: +vz.toFixed(2), vr: +vr.toFixed(2), d: G.driving ? 1 : 0, p: G.driving ? null : pl.holding || null };
   if (!G.driving && G.cart) pk.c = [+G.cart.x.toFixed(2), +G.cart.z.toFixed(2), +G.cart.yaw.toFixed(3)];
+  if (G.ride && G.ride.net) { const rd = G.ride.net(); if (rd) pk.rd = rd; }   // on the swings...: which seat, the angle, the speed
   if (G.tree) pk.tp = G.tree.ph;   // up the treehouse ladder / up there
   return pk;
 }
 // time for the next update? fast while moving, slow standing still, now when something changed
 function sendDue(dt, st, extra) {
   const pl = G.player;
-  const moving = (G.tree && G.tree.ph !== "in") || (G.lastSpeed || 0) > 0.05 || (G.driving && Math.abs(G.vel || 0) > 0.05) || (pl && Math.abs(wrap(pl.root.rotation.y - ME.r)) > 0.02);
-  const key = extra + "|" + (moving ? "m" : "s") + "|" + (G.tree ? G.tree.ph : "") + "|" + (G.driving ? "d" : "w") + "|" + ((pl && pl.holding) || "") + "|" + (G.cart ? G.cart.x.toFixed(1) + "," + G.cart.z.toFixed(1) : "");
+  const moving = !!G.ride || (G.tree && G.tree.ph !== "in") || (G.lastSpeed || 0) > 0.05 || (G.driving && Math.abs(G.vel || 0) > 0.05) || (pl && Math.abs(wrap(pl.root.rotation.y - ME.r)) > 0.02);
+  const key = extra + "|" + (moving ? "m" : "s") + "|" + (G.tree ? G.tree.ph : "") + "|" + (G.ride ? G.ride.kind : "") + "|" + (G.driving ? "d" : "w") + "|" + ((pl && pl.holding) || "") + "|" + (G.cart ? G.cart.x.toFixed(1) + "," + G.cart.z.toFixed(1) : "");
   st.sendT -= dt;
   if (key !== ME.key) { ME.key = key; st.sendT = 0; }
   if (st.sendT > 0) return false;
@@ -153,6 +157,9 @@ addVehicles((box) => { const c = V.host && V.host.cartObj; if (c && c.visible) b
 // ================================================================= HOST: your summer, your real cousin visiting
 const H = { guest: null, pkt: null, sendT: 0, asks: {}, got: {} };
 G.coopStats = () => ({ guestSent: V.sent, guestTicks: V.ticks, hostGot: H.got, rtt: Math.round(LINK.rtt), lane: LINK.lane, sentN: ME.n });
+// the other player's ride right now: [kind, seat] (playground.js: that seat is taken)
+G.rideOther = () => { const p = V.on ? V.hostPkt : H.guest ? H.pkt : null; return p && Array.isArray(p.rd) ? p.rd : null; };
+G.rideSend = (k, s) => { if (V.on) Net.send({ t: "rp", k, s }, V.hostId); };   // your push on the seesaw: the host's screen moves it
 G.netCousin = () => (H.guest ? H.pkt : null);
 export const hostingCousin = () => !!H.guest;
 G.netWallet = () => (H.guest ? H.guest.wallet : 0);
@@ -225,6 +232,7 @@ function hostMsg(m, from) {
   }
   if (m.t === "nolend") { delete H.asks[m.id]; toast(`${H.guest.name} said: "Not right now!"`, { icon: "🙅" }); return; }
   if (m.t === "dance") { G.danceParty && !G.evening && G.danceParty("cousin"); return; }
+  if (m.t === "rp") { ridePushed(m.k, m.s | 0); return; }
   if (treatMsg(m)) return;
   if (m.t === "mmflip") { G.eveFlip && G.eveFlip(m.i | 0); return; }   // their Money Match tap (evening.js)
 }

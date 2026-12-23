@@ -16,7 +16,7 @@ import { rhythmGame, memoryHost, memoryView } from "./evegames.js";
 import * as E_ECON from "./econ.js";
 
 export const DINNER = 19;   // 7 pm
-const GF = 0.47, UF = 2.62;
+const { GF, UF } = H.HOME;
 G.scenePlaced = new Set();   // actors a scene is placing (friends.js / cousin.js leave them alone)
 
 const kidAt = (u, v, yawH, y, pose) => {
@@ -115,7 +115,7 @@ function dinner() {
   // speaking to us, then it comes to us, we select our answer for a brief dialogue. The family should all be seated at
   // the table eating and drinking." The camera looks at the table; each line is a speech bubble over whoever says it;
   // your turn = 2-3 answers in a small bar at the bottom (the table stays in view); your answer pops up over your head.
-  G.camFocus = { ...H.toW(1.6, -1.1), y: GF + 0.1, dist: 6.6, pitch: 0.82 };
+  G.view = H.roomShot(-0.35, 0.55, GF + 1.75, 1.6, -1.1, GF + 0.78, 56);   // (at the table's height, as if you'd pulled up a chair)
   speak("Supper's on the table, sugar!", "dinnertable");
   const me = G.player, mom = P.mom, dad = P.dad;
   const DR = E_ECON.DREAMS || {}, dream = S.dream && DR[S.dream] ? DR[S.dream].name : null;
@@ -156,7 +156,7 @@ function dinner() {
     if (!live()) return;
     const L = script[k++];
     if (!L) {
-      bar.show(null, [["Yum! All done 😋", () => { bar.close(); G.camFocus = null; afterDinner(); }]]);
+      bar.show(null, [["Yum! All done 😋", () => { bar.close(); G.camFocus = null; G.view = null; afterDinner(); }]]);
       return;
     }
     bubble(W(L.who), L.say, 2.8);
@@ -283,12 +283,13 @@ export function danceParty(kind = "cousin", then) {
   // 2026-12-12 (user: "the dancing should be shown and not covered by the dance button game"): the camera frames the
   // whole ring from a little higher and further back, and the dance pad is a slim bar at the bottom
   // (aimed a little below the floor so the dancers sit in the top half of the screen, above the pad)
-  G.camFocus = { x: ctr.x, z: ctr.z, y: (inHouse ? GF : 0) - 1.4, dist: inHouse ? 8.2 : 9.5, pitch: 0.8 };
+  if (inHouse) G.view = H.roomShot(1.05, -0.35, GF + 1.7, -1.1, 1.15, GF + 0.62, 74);
+  else G.camFocus = { x: ctr.x, z: ctr.z, y: -1.4, dist: 9.5, pitch: 0.8 };
   const who = kind === "family" ? "Family dance party!" : kind === "friends" ? "Dance with your friends!" : "Dance with " + cousinName() + "!";
   speak("Now let's see them moves, baby!", "danceparty");
   const restore = () => {
     for (const s of saved) { G.scenePlaced.delete(s.a); s.a.scripted = s.scripted; s.a.root.position.copy(s.p); s.a.root.rotation.y = s.r; holdOn(s.a, null); }
-    G.pose = null; G.poseKeep = false; G.scenePlace = null; G.camFocus = null;
+    G.pose = null; G.poseKeep = false; G.scenePlace = null; G.camFocus = null; G.view = null;
   };
   let hits = 0;
   const game = rhythmGame({
@@ -396,7 +397,7 @@ export function cleanup(E = ev()) {
   G.scenePlaced.clear();
   G.pose = null; G.poseKeep = false; G.scenePlace = null;
   if (E.bar) E.bar.close();
-  G.camFocus = null;
+  G.camFocus = null; G.view = null;
   G.evening = null;
 }
 // (the boot check walks the evening without clicking)

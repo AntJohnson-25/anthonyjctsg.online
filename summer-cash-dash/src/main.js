@@ -24,17 +24,19 @@ import { openShineCam, film } from "./hustles/influencer.js";
 import * as SC from "./screens.js";
 import { clamp, lerp } from "./util.js";
 import { findPath } from "./path.js";
-import { setQuality, setupRenderer, followSun, dropShadows } from "./look.js";
+import { LOOK, setQuality, setupRenderer, followSun, dropShadows, grassLevel, makePost } from "./look.js";
 import { makeVehicle, vehicleReady, initVehicleEnv } from "./vehicles.js";
 import { initStreets, loadStreets, updateStreets } from "./streets.js";
 import { navFrame } from "./nav.js";
 import { initHomeTrail, updateHomeTrail } from "./hometrail.js";
 import { initFieldJobs, updateFieldJobs, jobSpots, cancelFieldJob } from "./hustles/fieldjobs.js";
 import { initDreamPlay, updateDreamPlay, dreamSpots, syncDreamPlay, stopFun, openMyDreams } from "./dreamplay.js";
+import { playSpots, updatePlayground } from "./playground.js";
+import { openLaptop } from "./laptop.js";
 import { TH, startClimb, startDown, stepTree, clampInside } from "./treehouse.js";
 import { placeFriends, updateFriends, friendSpots, friendSpot } from "./friends.js";
 import { sticker, isTeen } from "./state.js";
-import { HOME, enterHome, leaveHome, walkIn, stepHome, settleHome, homeWalkTarget, homeView, homeSpots, homeDoorPos, homeY, insideFootprint, setBedroom, placeParents, updateParents, getUp } from "./home.js";
+import { HOME, enterHome, leaveHome, walkIn, stepHome, settleHome, homeWalkTarget, homeView, homeSpots, homeDoorPos, homeY, insideFootprint, setBedroom, placeParents, updateParents, getUp, homeCam } from "./home.js";
 import { openOnline, openBank, openInvest } from "./money.js";
 import { openWorkbench } from "./hustles/yardsale.js";
 // round 3 (2026-12-10): the cousin, the evening (dinner, dance, play time, bunk beds), sick days, chores, the pool
@@ -61,28 +63,40 @@ setQuality(GFX === "fast" ? "fast" : "fancy");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: (window.devicePixelRatio || 1) < 2, powerPreference: "high-performance" });
 setupRenderer(renderer);
 initVehicleEnv(renderer);
-// auto: after the first few seconds of play, if frames average under ~24 fps for 6 s, the sun's shadows go
-// (the biggest cost) and the pixel ratio drops to 1
+// 2026-12-22: a governor instead of one switch. "Auto" starts in the middle; every 3 s of play it looks at the frame rate:
+// smooth (54+) = one step nicer (up to the finishing pass: bloom + grading), under 27 = one step lighter, for good.
+// "Fancy" = the top step always; "fast" = the bottom look.
 // dev only: ?norender=1 runs the game without drawing it (two copies side by side in the two-player check)
 G.noRender = new URLSearchParams(location.search).get("norender") === "1";
-const AQ = { t: 0, n: 0, sum: 0, done: GFX !== "auto" };
-function autoQuality(dt) {
-  if (AQ.done || !G.playing) return;
-  AQ.t += dt;
-  if (AQ.t < 4) return;
-  AQ.sum += dt; AQ.n++;
-  if (AQ.sum < 6) return;
-  const fps = AQ.n / AQ.sum;
-  AQ.done = true;
-  if (fps < 30) { dropShadows(); G.prCap = 1; resize(); console.log("[Summer Cash Dash] auto graphics: " + fps.toFixed(0) + " fps, shadows off"); }
-}
 const scene = new THREE.Scene();
+const PR = Math.min(window.devicePixelRatio || 1, MOBILE ? 1.3 : 1.5);
+const STEPS = [   // [pixel ratio, finishing pass, grass, shadow map every n frames (0 = no shadows)]
+  [PR, true, 1, 2], [PR, false, 1, 2], [Math.min(PR, 1), false, 0.7, 2], [0.85, false, 0.45, 3], [0.72, false, 0.25, 4], [0.62, false, 0.12, 0]
+];
+const AQ = { i: GFX === "fancy" ? 0 : GFX === "fast" ? 4 : MOBILE ? 2 : 1, auto: GFX === "auto", t: 0, sum: 0, n: 0, fell: false };
+let post = null;
+function setStep(i) {
+  AQ.i = i; const [pr, fx, grass, sh] = STEPS[i];
+  G.prCap = pr; grassLevel(GFX === "fast" ? 0 : grass); LOOK.shadowEvery = sh || 2; if (!sh) dropShadows();
+  if (fx && !post) { try { post = makePost(renderer); } catch (e) { console.warn("[Summer Cash Dash] finishing pass off: " + e.message); } }
+  G.fx = fx && !!post; resize();
+}
+function autoQuality(dt) {
+  if (!AQ.auto || !G.playing || G.noRender || document.hidden) return;
+  AQ.t += dt; if (AQ.t < 5) return;
+  AQ.sum += dt; AQ.n++;
+  if (AQ.sum < 3) return;
+  const fps = AQ.n / AQ.sum; AQ.sum = AQ.n = 0;
+  if (fps < 27 && AQ.i < STEPS.length - 1) { AQ.fell = true; setStep(AQ.i + 1); AQ.t = 3; }
+  else if (fps > 54 && !AQ.fell && AQ.i > 0) { setStep(AQ.i - 1); AQ.t = 3; }
+}
+const draw = (sc, cam) => { if (G.fx && post) post.render(sc, cam); else renderer.render(sc, cam); };
 const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 330);
 G.scene = scene; G.camera = camera; G.renderer = renderer;
 function resize() {
   const w = innerWidth, hh = innerHeight;
   // phones/tablets: 1.3 (a 3x phone screen at 1.5 is ~2x the pixels for little gain at arm's length)
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, G.prCap || (MOBILE ? 1.3 : 1.5)));
+  renderer.setPixelRatio(G.prCap || PR);
   renderer.setSize(w, hh, false);
   camera.aspect = w / hh; camera.fov = w < hh ? 68 : 55; camera.updateProjectionMatrix();
   // closer on the kid (2026-12-08: was 14 / 12); pinch / wheel still zooms -5..+6 from here
@@ -91,6 +105,8 @@ function resize() {
 addEventListener("resize", resize); resize();
 
 buildWorld(scene);
+setStep(AQ.i);
+G.quality = AQ; G.setStep = setStep;
 initNpcs();
 initStreets();
 
@@ -409,6 +425,7 @@ function interactables() {
     // the ice cream truck and the pool, with your cousin (you pay from your own save: coop.js G.pay)
     if (npcs.truck && !G.driving) add("icecream", npcs.truck.x, npcs.truck.z, "🍦", "Ice cream!", SC.iceCream, 3.8);
     { const pz = poolSpot(); if (pz && !G.driving) L.push(pz); }
+    L.push(...playSpots());   // the playground works for both of you
     return L;
   }
   if (G.swim) return [poolSpot()];
@@ -435,6 +452,7 @@ function interactables() {
   for (const s of jobSpots()) L.push(s);
   for (const s of friendSpots()) L.push(s);
   for (const s of dreamSpots()) L.push(s);   // play with your dreams (dreamplay.js)
+  L.push(...playSpots());   // swings, slides, seesaw, merry-go-round (playground.js)
   const cz = cousinSpot(); if (cz && !G.stand && !G.job) L.push(cz);
   const pz = poolSpot(); if (pz) L.push(pz);
   if (cartOwned() && !G.driving && G.cart) add("cart", G.cart.x, G.cart.z, "🛺", "Drive the golf cart", enterCart, 2.3);
@@ -473,7 +491,7 @@ function interactables() {
 }
 // what the things in the house open (home.js homeSpots)
 const HOME_ACTS = {
-  openHome: SC.openHome, tv: SC.tvNews, workbench: openWorkbench, jars: SC.openJars, book: SC.moneyBook, computer: SC.openComputer,
+  openHome: SC.openHome, tv: SC.tvNews, workbench: openWorkbench, jars: SC.openJars, book: SC.moneyBook, computer: openLaptop,
   bed: () => (S.time >= 17 ? startEvening() : SC.confirmBed()), online: openOnline, bank: openBank, invest: openInvest, isTeen, player: () => player,
   couch: sitWithDad, fridge: openFridge, cook: cookWithMom
 };
@@ -526,6 +544,7 @@ $("goal-walk").addEventListener("click", () => { const t = hud.goal.dataset.targ
 $("b-map").addEventListener("click", () => { sfx.tap(); if (!blocking()) SC.openMap(); });
 $("b-bag").addEventListener("click", () => { sfx.tap(); if (!blocking()) openBackpack(); });
 $("b-phone").addEventListener("click", () => { sfx.tap(); if (!blocking()) openShineCam(); });
+$("b-eyes").addEventListener("click", () => { sfx.tap(); if (!blocking()) toggleEyes(); });
 $("b-jars").addEventListener("click", () => { sfx.tap(); if (!blocking()) SC.openJars(); });
 $("b-pause").addEventListener("click", () => { sfx.tap(); if (!blocking()) SC.pauseMenu(); });
 $("h-dreambox").addEventListener("click", () => { sfx.tap(); if (blocking()) return; const d = S && S.dream && E.DREAMS[S.dream]; if (d && S.jars.save >= d.cost) SC.dreamReady(); else SC.openJars(); });
@@ -670,7 +689,7 @@ function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   // the character line-up (select.js) has the screen to itself while it's open
   // (it stands on the home lawn in the real town: keep the town ticking and the sun's shadows round the lawn)
-  if (G.sel) { G.sel.update(dt); updateWorld(dt, G.sel.cam); updateDucks(dt, G.sel.cam); followSun(world.sunDir, G.sel.at.x, G.sel.at.z, dt); renderer.render(G.sel.scene, G.sel.cam); return; }
+  if (G.sel) { G.sel.update(dt); updateWorld(dt, G.sel.cam); updateDucks(dt, G.sel.cam); followSun(world.sunDir, G.sel.at.x, G.sel.at.z, dt); draw(G.sel.scene, G.sel.cam); return; }
   pollInput(dt);
   if (G.playing && S && S.daily) {
     solidFrame();   // everything solid this frame (solid.js)
@@ -679,6 +698,7 @@ function frame(now) {
     const block = blocking() || Mini.active || (G.evening && G.evening.step === "dinner");
     if (!block) {
       // back / menu / shortcuts
+      if (G.ride) { if (Input.take("back")) G.ride.off(); Input.take("bag"); } else Input.take("alt");
       if(G.inStore && Input.take("back"))leaveStore();
       else if (Input.take("menu") || Input.take("back")) SC.pauseMenu();
       if (Input.take("phone")) openShineCam();
@@ -698,7 +718,7 @@ function frame(now) {
           else toast("Dinner's at 7! Stay close to the house. 🍝", { icon: "🌙", say: true, key: "late_home" });
         }
         // 7 pm: Mom calls you home for dinner (evening.js); the clock stops at 8 while the evening plays out
-        if (S.time >= DINNER && !G.evening) startEvening();
+        if (S.time >= DINNER && !G.evening) { G.endRide(); startEvening(); }
         if (S.time >= E.DAY_END) { S.time = E.DAY_END; if (!G.evening) G.endDay(); }
       }
       updateStand(dt);
@@ -707,7 +727,7 @@ function frame(now) {
       if (lim && G.playSecs > lim * 60 && !anyPanel()) { closeStand(); S.pos = herePos(); SC.timeUp(() => { G.playSecs = 0; }); }
       if (G.boost > 0) G.boost -= dt;
     } else {
-      if (Input.take("back") && !Mini.active) closeTop();
+      if (Input.take("back")) { if (Mini.onBack) Mini.onBack(); else if (!Mini.active) closeTop(); }
       Input.take("menu"); Input.take("phone"); Input.take("map"); Input.take("bag");
       if (G.stand && !blocking()) updateStand(dt);
       // a scene's pose plays under its panel too (filming, dinner, dance time): G.pose
@@ -729,6 +749,7 @@ function frame(now) {
     updateHomeTrail(dt);
     updateFieldJobs(dt);
     updateDreamPlay(dt);
+    updatePlayground(dt);
     setSky(S.time, S.daily.weather);
     saveT += dt; if (saveT > 15) { saveT = 0; S.pos = herePos(); save(); }
     hudT += dt; if (hudT > 0.3) { hudT = 0; G.hud(); }
@@ -738,28 +759,45 @@ function frame(now) {
     Input.take("back");
   }
   updateCamera(dt);
-  homeView(G, G.home ? camera : null);   // inside: roof off, the floor above and the walls on the camera's side down
-  if (world.garageTops.home) world.garageTops.home.visible = !HOME.hideGarage;
+  homeView(G, dt);   // the front door, which floor to draw
+  { const shut = G.townShut = !!HOME.shut && !visitingShop();   // indoors with the door shut: skip the whole town (smooth on small tablets)
+    if (world.town.visible === shut) { world.town.visible = !shut; if (LOOK.flowers) LOOK.flowers.visible = !shut; }
+    if (LOOK.grass) LOOK.grass.visible = !shut && LOOK.grass.geometry.instanceCount > 0; }
+  LOOK.pane.value = G.home && G.home.y > 2 ? HOME.UF + 1.25 : HOME.GF + 1.25;
+  if (G.home) { world.hemi.intensity = Math.max(1.35, world.hemi.intensity * 1.25); world.hemi.groundColor.setHex(0xd9c7ae); world.hemi.color.lerp(_white, 0.6); }   // light bounces round a room
+  else world.hemi.groundColor.setHex(0x5f8f45);
   updateWorld(dt, camera);
   updateDucks(dt, camera);
   followSun(world.sunDir, G.pos.x, G.pos.z, dt);
   autoQuality(dt);
-  if (!G.noRender) {
+  if (!G.noRender && !G.covered) {   // (covered: the laptop's screen fills everything)
     if(visitingShop())drawVisit(renderer,camera.aspect);
-    else renderer.render(scene,camera);
+    else draw(scene, camera);
   }
 }
 
-const _f = new THREE.Vector3();
+const _f = new THREE.Vector3(), _white = new THREE.Color(0xffffff);
 function movePlayer(dt) {
   G.camYaw += Input.look; Input.look = 0;
-  G.camPitch = clamp(G.camPitch + Input.pitch, 0.35, 1.25); Input.pitch = 0;
+  if (G.ride) G.inPitch = clamp((G.inPitch ?? 0.12) + Input.pitch, -0.35, 1);
+  else if (G.home || (G.tree && G.tree.ph === "in")) G.inPitch = clamp((G.inPitch ?? 0.12) + Input.pitch, -0.6, 0.75);
+  else G.camPitch = clamp(G.camPitch + Input.pitch, 0.35, 1.25);
+  Input.pitch = 0;
   if (Input.zoom) { G.zoom = clamp((G.zoom || 0) + Input.zoom, -5, 6); Input.zoom = 0; }
   let mx = Input.move.x, my = Input.move.y;
   if (G.cutscene) mx = my = 0;   // the cousin's arrival plays out by itself
   // shaking hands: stand still for it
   if (G.lock > 0) { G.lock -= dt; mx = my = 0; }
+  const indoor = !!G.home || !!(G.tree && G.tree.ph === "in") || !!G.ride;
+  if (Input.take("eyes") && indoor) toggleEyes();
+  if (indoor !== G.eyesBtn) { G.eyesBtn = indoor; $("b-eyes").style.display = indoor ? "" : "none"; }
+  if (G.ride) return stepRide(dt, mx, my);
+  if (indoor && G.eyes && Math.abs(mx) > 0.15) { G.camYaw -= mx * dt * 2.3; mx = 0; if (Math.abs(my) < 0.15) G.yaw = G.camYaw + Math.PI; }   // through your eyes: left / right turns you
   const manual = Math.hypot(mx, my) > 0.15;
+  if (indoor && !G.eyes && (manual || (G.home && G.home.path))) {   // the camera swings round behind you as you walk
+    const d = Math.atan2(Math.sin(G.yaw + Math.PI - G.camYaw), Math.cos(G.yaw + Math.PI - G.camYaw));
+    G.camYaw += (Math.abs(d) > 2.5 && manual ? 0 : d) * Math.min(1, dt * (G.home && G.home.path ? 3 : 1.5));
+  }
   let vx = 0, vz = 0, sp = 0;
   if (G.driving) { driveCart(dt, mx, my, manual); return afterMove(dt, Math.abs(G.vel)); }
   // the treehouse ladder: the climb drives the kid (no walking until they're up)
@@ -839,6 +877,21 @@ function driveCart(dt, mx, my, manual) {
     if (Math.hypot(G.pos.x - ox, G.pos.z - oz) < step * 0.5) G.vel *= 0.4;
   }
 }
+function toggleEyes(on = !G.eyes) { G.eyes = on; if (!G.eyesHint) { G.eyesHint = true; toast(on ? "You're looking through your own eyes now! 👀" : "Camera behind you", { icon: "👀" }); } }
+G.toggleEyes = toggleEyes;
+G.home0 = homeToW; G.goIn = (z) => { enterHome(G); G.home.zone = z; G.home.y = z === "u" ? HOME.UF : HOME.GF; };   // (tools/shots-extra.mjs)
+// On a swing, a slide, the balloon... (playground.js startRide): the ride says where the kid is, which clip they hold, where
+// the hands go, what the big button does and where the camera sits.
+function stepRide(dt, mx, my) {
+  const R = G.ride; R.t += dt; R.step(dt, mx, my);
+  if (G.ride !== R) return afterMove(dt, 0);
+  const w = R.pose(player), clip = (w && w.hold) || w || null;
+  if (clip !== player.holding && player.hold) { player.holding = clip; player.hold(clip && player.has && player.has(clip) ? clip : null, (w && w.rate) || 1); }
+  G.pos.x = player.root.position.x; G.pos.z = player.root.position.z; G.yaw = player.root.rotation.y; G.lastSpeed = 0;
+  player.update(dt, 0); R.after(player);
+  G.view = R.view(player);
+  showAction(R.action());
+}
 function afterMove(dt, sp) {
   if (!!G.tree !== !!G.treeWas) {   // onto / off the ladder: the bike goes / comes back, the 🌳 marker hides / shows
     G.treeWas = !!G.tree; syncRides();
@@ -854,9 +907,8 @@ function afterMove(dt, sp) {
   if (G.swim) { G.pose = sp > 0.2 ? "swim" : "tread"; G.poseKeep = true; }
   player.root.position.set(G.pos.x, (player.root.userData.lift || 0) + (G.tree ? G.tree.y : 0) + homeY(G) + swimLift(dt, sp > 0.2), G.pos.z);
   player.root.rotation.y = G.yaw;
-  // inside the treehouse the roof (and the oak's canopy) lift off so the camera can look down into the room
-  const inside = !!(G.tree && (G.tree.ph === "in" || G.tree.ph === "down0" || (G.tree.ph === "over" && G.tree.t > 0.5)));
-  if (world.dyn.treehouseRoof && world.dyn.treehouseRoof.visible === inside) { world.dyn.treehouseRoof.visible = !inside; world.markers.treehouse.visible = !G.tree && S.dreamsOwned.includes("treehouse"); }
+  // (2026-12-22: the treehouse keeps its roof on: you look round it at your own eye level now, treeCam)
+  if (world.dyn.treehouseRoof && !world.dyn.treehouseRoof.visible) world.dyn.treehouseRoof.visible = true;
   // working the lemonade stand: Run It Up's bartending loop while standing at it (seated on a ride stays seated)
   // (on the ladder the climb clip is held: leave it alone)
   if (player.hold && !(G.tree && G.tree.ph !== "in")) {
@@ -902,6 +954,7 @@ function goInStore(id){
 }
 function showAction(best){
   nearest = best; G.nearId = best ? best.id : null;
+  hud.act.classList.toggle("now", !!(best && best.hot)); hud.act.classList.toggle("wait", !!(best && best.hot === false));
   if (best) { hud.act.style.display = ""; hud.actI.textContent = best.icon; hud.actL.textContent = best.label; } else hud.act.style.display = "none";
   if (Input.take("act") && best) { sfx.tap(); best.act(); }
 }
@@ -918,11 +971,37 @@ function updateGuide(dt) {
   beacon.position.set(g.x, 7, g.z);
   beacon.material.opacity = 0.18 + Math.sin(performance.now() / 300) * 0.08;
 }
-const _t = new THREE.Vector3();
+const _t = new THREE.Vector3(), _look = new THREE.Vector3();
+let hadView = null;
+// 2026-12-22: the direct view. A scene's own shot (G.view: the laptop, dinner, the swings) or the indoor camera (home.js
+// homeCam, treeCam): real eye level, close clipping, a wider lens indoors. True = it had the camera this frame.
+const treeV = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 68, k: 10, eyes: false };
+function treeCam() {   // up in the treehouse: the same, inside the cabin and its porch
+  const T = G.tree; if (!T || T.ph !== "in") return null;
+  const b = G.pos.x > TH.cab.x1 - 0.1 ? { x0: TH.cab.x1 - 1.2, x1: TH.deck.x1 + 0.6, z0: TH.deck.z0 - 0.3, z1: TH.deck.z1 + 0.3 } : TH.cab, hg = player.height || 1.6, y = T.y + hg * 0.95, pit = clamp(G.inPitch ?? 0.12, -0.6, 0.75);
+  const dx = Math.sin(G.camYaw), dz = Math.cos(G.camYaw);
+  let d = 0; if (!G.eyes) while (d < 2.3) { const x = G.pos.x + dx * (d + 0.1), z = G.pos.z + dz * (d + 0.1); if (x < b.x0 + 0.2 || x > b.x1 - 0.2 || z < b.z0 + 0.2 || z > b.z1 - 0.2) break; d += 0.1; }
+  treeV.eyes = d < 0.75; if (treeV.eyes) d = 0.05;
+  treeV.pos.set(G.pos.x + dx * d, y + Math.sin(pit) * d, G.pos.z + dz * d); treeV.look.set(G.pos.x - dx * 1.6, y - 0.1 - Math.sin(pit) * 1.6, G.pos.z - dz * 1.6);
+  return treeV;
+}
+function directView(dt) {
+  const V = !G.playing || visitingShop() ? null : G.view || homeCam(G, player, dt) || treeCam();
+  const fov = V ? V.fov || 60 : 55, near = V ? 0.07 : 0.3;
+  if (camera.near !== near || Math.abs(camera.fov - fov) > 0.05) { camera.near = near; camera.fov = V && !hadView ? fov : lerp(camera.fov, fov, Math.min(1, dt * 6)); camera.updateProjectionMatrix(); }
+  if (player && player.body) { const hide = !!(V && V.eyes); if (player.body.userData.eyesHide !== hide) { player.body.userData.eyesHide = hide; player.body.visible = !hide; } }
+  if (!V) { hadView = null; return false; }
+  const cut = !hadView || V.cut && hadView !== V || (V.eyes && !hadView.wasEyes), k = cut ? 1 : Math.min(1, dt * (V.k || 6));
+  camera.position.lerp(V.pos, V.eyes ? 1 : k); _look.lerp(V.look, V.eyes ? Math.max(k, Math.min(1, dt * 18)) : k);
+  hadView = V; V.wasEyes = V.eyes;
+  camera.lookAt(_look);
+  return true;
+}
 function updateCamera(dt) {
+  if (directView(dt)) return;
   // up in the treehouse: closer, and looking down into the room over the walls
   // in the house: the same close look-down view (the roof and the near walls drop away, home.js homeView)
-  const up = (G.tree ? G.tree.y : 0) + (G.home ? Math.min(homeY(G), HOME.UF) : 0), inTree = !!(G.tree && G.tree.ph === "in") || !!G.home;
+  const up = (G.tree ? G.tree.y : 0) + (G.home ? Math.min(homeY(G), HOME.UF) : 0), inTree = false;
   // tidying a garage (its roof is lifted off): the same close, look-down view while you're in it or on the driveway
   const Yg = G.job && G.job.type === "garage" && G.job.Y;
   const inGarage = !!(Yg && Math.abs(G.pos.x - Yg.gx) < Yg.gw / 2 + 1.5 && Math.abs(G.pos.z - Yg.gz) < Yg.gd / 2 + 2.5);
@@ -943,7 +1022,7 @@ function updateCamera(dt) {
 }
 
 // ---------------------------------------------------------------- boot
-initInput(canvas, { overlayOpen: () => anyPanel() && !Mini.active });
+initInput(canvas, { overlayOpen: () => blocking() && !Mini.active, liveOpen: () => anyPanel() && !blocking() });
 addEventListener("pointerdown", () => unlockAudio(), { once: true });
 addEventListener("keydown", () => unlockAudio(), { once: true });
 addEventListener("pagehide", () => { if (G.playing && S) { S.pos = herePos(); save(); } });
