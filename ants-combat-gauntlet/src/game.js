@@ -71,7 +71,8 @@
         im.src = `assets/stages/${s.img}.jpg`;
       }));
     }
-    return Promise.all(jobs);
+    // the layered arenas load behind the title screen; until one is ready its flat picture is used
+    return Promise.all(jobs).then(() => { if (window.Arena) Arena.loadAll(params.has('stage') ? (STAGES[+params.get('stage')] || {}).arena || 'qualify' : 'qualify'); });
   }
 
   // every character is drawn at the same standing height regardless of source size
@@ -1462,12 +1463,19 @@
       const p1 = this.p1;
       ctx.save();
       if (this.shake) ctx.translate(rand(-this.shake, this.shake), rand(-this.shake, this.shake) * 0.6);
+      // the camera leans towards the fighters, which slides the arena's layers against each other
+      const arena = this.mode === 'qualify' ? 'qualify' : this.stage().arena, layered = !!window.Arena && Arena.ready(arena);
+      const alive = this.fighters.filter((f) => !f.ko), mid = alive.length ? (Math.min(...alive.map((f) => f.x)) + Math.max(...alive.map((f) => f.x))) / 2 : W / 2;
+      this.camX = (this.camX || 0) + (clamp((mid * 0.5 + p1.x * 0.5 - W / 2) * 0.09, -30, 30) - (this.camX || 0)) * 0.08;
+      const cam = layered ? this.camX : 0;
       // overdraw so shake never shows an edge
-      ctx.drawImage(this.stageCanvas || IMG.stage_qualify, -16, -9, W + 32, H + 18);
+      if (!layered || !Arena.back(ctx, arena, cam, this.t)) ctx.drawImage(this.stageCanvas || IMG.stage_qualify, -16, -9, W + 32, H + 18);
+      ctx.save(); ctx.translate(-cam, 0);
       if (this.mode === 'qualify') this.drawBench();
       // shadows
       for (const f of this.fighters) {
         const s = clamp(1 + f.y / 300, 0.4, 1) * (f.c.size || 1);
+        if (layered) { Arena.shadow(ctx, f.x, FLOOR + 3, s, f.ko && f.c.goon ? 0.45 : 0.85); continue; }
         ctx.fillStyle = `rgba(0,0,0,${f.ko && f.c.goon ? 0.2 : 0.35})`;
         ctx.beginPath(); ctx.ellipse(f.x, FLOOR + 2, 62 * s, 12 * s, 0, 0, Math.PI * 2); ctx.fill();
       }
@@ -1478,6 +1486,7 @@
       for (const s of this.shots) this.drawShot(s);
       for (const p of this.parts) {
         if (p.ring) {
+          if (layered) Arena.flash(ctx, p.x, p.y, 60 + p.r * 1.6, clamp(p.life / 14, 0, 0.6));
           ctx.strokeStyle = `rgba(255,240,190,${p.life / 10})`; ctx.lineWidth = 4;
           ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.stroke();
         } else {
@@ -1486,6 +1495,8 @@
           ctx.globalAlpha = 1;
         }
       }
+      ctx.restore();
+      if (layered) Arena.front(ctx, arena, cam, this.t);
       if (params.has('boxes')) {
         this.drawBoxes();
         const foes = this.enemies.map((f) => `${f.c.name}:${f.state}:${f.hp}`).join('  ');

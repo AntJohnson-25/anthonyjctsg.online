@@ -520,13 +520,13 @@
   };
 
   const STAGES = [
-    { name: 'Main Street at Sundown', kind: 'street' },
-    { name: 'Red Rock Canyon', kind: 'canyon' },
-    { name: 'Boot Hill at Midnight', kind: 'graveyard' },
+    { name: 'Main Street at Sundown', kind: 'street', arena: 'street' },
+    { name: 'Red Rock Canyon', kind: 'canyon', arena: 'canyon' },
+    { name: 'Boot Hill at Midnight', kind: 'graveyard', arena: 'graveyard' },
     // generated backdrops (assets/stages/<img>.jpg); `kind` is the painted fallback
-    { name: 'Frozen Pass', kind: 'graveyard', img: 'frozen' },
-    { name: 'Lantern-lit Silver Mine', kind: 'canyon', img: 'mine' },
-    { name: 'Mission Ruins at Dawn', kind: 'street', img: 'mission' },
+    { name: 'Frozen Pass', kind: 'graveyard', img: 'frozen', arena: 'frozen' },
+    { name: 'Lantern-lit Silver Mine', kind: 'canyon', img: 'mine', arena: 'mine' },
+    { name: 'Mission Ruins at Dawn', kind: 'street', img: 'mission', arena: 'mission' },
   ];
 
   // the desktop keys are the player's own choice: see BIND_ACTIONS in game.js
