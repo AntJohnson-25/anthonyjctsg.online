@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="google-site-verification" content="yMpSmlv3ZMZ7Sjz9TS9cclnI3SCzxvx7wRjrUG3yKM8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Free Browser Games: Spades, Action, Racing, Sports, Tycoon &amp; SQL | AnthonyJCTSG Games</title>
-    <meta name="description" content="Play free browser games by Houston game developer Anthony C Johnson, sorted by category: card games (3D Spades), action and fighting (Snowball Squabble, My Block, Bladed, Ant's Combat Gauntlet, Zombie Wave), shooter games (My Block, Zombie Wave), racing and running (Wealth Runner 2, X-Parkour, Wrong Door, Third Coast Brawl), sports (Going, Going, Gone home run derby, Fairway Kings 3D golf, Dodge It dodgeball, Cornhole, Turkey Bowl 3D football, King of the Dill pickleball), business tycoon games (Billionaire Barber 2, Food Truck Billionaire, buy'n'scale) and puzzle and learning (SQL Crime Labs, learn SQL as a crime-lab data analyst). No download, no account, desktop or mobile.">
+    <title>Free Browser Games, No Download | AnthonyJCTSG Games</title>
+    <meta name="description" content="Play 20+ free browser games: 3D Spades, golf, pickleball, racing, shooters, tycoon games and SQL Crime Labs. No download, no account, desktop or phone.">
     <meta name="keywords" content="free browser games, SQL Crime Labs, learn SQL game, SQL practice game,play online games no download, free card games online, play Spades online free, 3D Spades game, free action games, third-person shooter game, duffle run game, fighting games online, knife fight game, zombie shooter game, snowball fight game, team snowball game, free racing games, endless runner game, parkour game, pickleball game online, free golf game, 3D golf game online, golf game no download, free sports games, delivery game, package delivery game, tycoon games, business simulation game, money game, Wealth Runner 2, Billionaire Barber 2, Food Truck Billionaire, buy'n'scale, Snowball Squabble, My Block, Zombie Wave, Ant's Combat Gauntlet, Bladed, X-Parkour, Wrong Door, Third Coast Brawl, extreme sports game, skating game, mountain bike game, dirt bike game, King of the Dill, Fairway Kings, Dodge It, Cornhole, Turkey Bowl 3D, football game, dodgeball game, cornhole game, Going Going Gone, home run derby game, baseball game, Spades, HTML5 games, mobile browser games, indie game developer, Houston game developer, Anthony C Johnson, AnthonyJCTSG">
     <meta name="author" content="Anthony C Johnson">
     <meta name="robots" content="index, follow">
@@ -1675,6 +1675,10 @@
 
         .nav-support { color: var(--accent) !important; font-weight: 600; }
 
+        /* The itch.io store page. Phones show just the logo to save header room. */
+        .nav-links a.nav-itch { display: flex; align-items: center; gap: 0.4rem; }
+        .nav-itch svg { flex: none; }
+
         footer .proud { margin: 0 0 0.6rem; }
         footer .proud a { color: var(--accent); font-weight: 600; }
 
@@ -1689,6 +1693,9 @@
             .nav-links {
                 gap: 1.25rem;
             }
+
+            .nav-itch span { display: none; }
+            .nav-itch svg { width: 26px; height: 26px; }
 
             .card-bar {
                 padding: 0.5rem 0.7rem;
@@ -1764,6 +1771,7 @@
                     </ul>
                 </li>
                 <li><a href="https://anthonyjctsg.com/" rel="noopener">About the developer</a></li>
+                <li><a href="https://ctsg-games.itch.io/" rel="noopener" target="_blank" class="nav-itch" title="CTSG Games on itch.io: PC games to download" aria-label="CTSG Games on itch.io"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="#FA5C5C" d="M3.13 1.338C2.08 1.96.02 4.328 0 4.95v1.03c0 1.303 1.22 2.45 2.325 2.45 1.33 0 2.436-1.102 2.436-2.41 0 1.308 1.07 2.41 2.4 2.41 1.328 0 2.362-1.102 2.362-2.41 0 1.308 1.137 2.41 2.466 2.41h.024c1.33 0 2.466-1.102 2.466-2.41 0 1.308 1.034 2.41 2.363 2.41 1.33 0 2.4-1.102 2.4-2.41 0 1.308 1.106 2.41 2.435 2.41C22.78 8.43 24 7.282 24 5.98V4.95c-.02-.62-2.082-2.99-3.13-3.612-3.253-.114-5.508-.134-8.87-.133-3.362 0-7.945.053-8.87.133zm6.376 6.477a2.74 2.74 0 0 1-.468.602c-.5.49-1.19.795-1.947.795a2.786 2.786 0 0 1-1.95-.795c-.182-.178-.32-.37-.446-.59-.127.222-.303.412-.486.59a2.788 2.788 0 0 1-1.95.795c-.092 0-.187-.025-.264-.052-.107 1.113-.152 2.176-.168 2.95v.005l-.006 1.167c.02 2.334-.23 7.564 1.03 8.85 1.952.454 5.545.662 9.15.663 3.605 0 7.198-.21 9.15-.664 1.26-1.284 1.01-6.514 1.03-8.848l-.006-1.167v-.004c-.016-.775-.06-1.838-.168-2.95-.077.026-.172.052-.263.052a2.788 2.788 0 0 1-1.95-.795c-.184-.178-.36-.368-.486-.59-.127.22-.265.412-.447.59a2.786 2.786 0 0 1-1.95.794c-.76 0-1.446-.303-1.948-.793a2.74 2.74 0 0 1-.468-.602 2.738 2.738 0 0 1-.463.602 2.787 2.787 0 0 1-1.95.794h-.16a2.787 2.787 0 0 1-1.95-.793 2.738 2.738 0 0 1-.464-.602zm-2.004 2.59v.002c.795.002 1.5 0 2.373.953.687-.072 1.406-.108 2.125-.107.72 0 1.438.035 2.125.107.873-.953 1.578-.95 2.372-.953.376 0 1.876 0 2.92 2.934l1.123 4.028c.832 2.995-.266 3.068-1.636 3.07-2.03-.075-3.156-1.55-3.156-3.025-1.124.184-2.436.276-3.748.277-1.312 0-2.624-.093-3.748-.277 0 1.475-1.125 2.95-3.156 3.026-1.37-.004-2.468-.077-1.636-3.072l1.122-4.027c1.045-2.934 2.545-2.934 2.92-2.934zM12 12.714c-.002.002-2.14 1.964-2.523 2.662l1.4-.056v1.22c0 .056.56.033 1.123.007.562.026 1.124.05 1.124-.008v-1.22l1.4.055C14.138 14.677 12 12.713 12 12.713z"/></svg><span>itch.io</span></a></li>
                 <li><a href="support/" rel="noopener" target="_blank" class="nav-support">Proud to pay</a></li>
             </ul>
         </div>
@@ -2361,7 +2369,7 @@
     <footer>
         <div class="container">
             <p class="proud">Enjoying the games? <a href="support/" rel="noopener" target="_blank">Proud to pay</a> keeps them free and funds new ones.</p>
-            <p>&copy; 2026 AnthonyJCTSG. All rights reserved. &middot; <a href="https://anthonyjctsg.online/">anthonyjctsg.online</a> &middot; Made by <a href="https://anthonyjctsg.com/">Anthony C Johnson</a> &middot; <a href="https://ctsg-htx.com/">CTSG</a> &middot; <a href="https://custombiztools.online/">Custom Biz Tools</a></p>
+            <p>&copy; 2026 AnthonyJCTSG. All rights reserved. &middot; <a href="https://anthonyjctsg.online/">anthonyjctsg.online</a> &middot; Made by <a href="https://anthonyjctsg.com/">Anthony C Johnson</a> &middot; <a href="https://ctsg-htx.com/">CTSG</a> &middot; <a href="https://custombiztools.online/">Custom Biz Tools</a> &middot; <a href="https://ctsg-games.itch.io/" rel="noopener">PC games on itch.io</a></p>
         </div>
     </footer>
 
