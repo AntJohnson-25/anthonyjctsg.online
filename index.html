@@ -481,6 +481,11 @@
             },
             {
               "@type": "Question",
+              "name": "How can I make my own 3D browser game with AI?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Anthony C Johnson sells the AI Game Studio Kit, a $49 download with the skills, guides and studio folder that help your AI build, test and publish a 3D browser game. You describe what you want in plain words and your AI writes the code. It is at kit.anthonyjctsg.com." }
+            },
+            {
+              "@type": "Question",
               "name": "Who makes these games?",
               "acceptedAnswer": { "@type": "Answer", "text": "Anthony C Johnson, an independent game developer in the Houston, Texas area who builds every game solo, start to finish. He is a data specialist and the founder of CTSG (ctsg-htx.com), and posts his builds on YouTube as AnthonyJCTSG. More about him is at anthonyjctsg.com." }
             }
@@ -1695,6 +1700,7 @@
             }
 
             .nav-itch span { display: none; }
+            .nav-kit { display: none; }   /* the footer has it on phones */
             .nav-itch svg { width: 26px; height: 26px; }
 
             .card-bar {
@@ -1770,6 +1776,7 @@
                         <li><button type="button" data-src="feedback2.mp4">Wealth Runner &mdash; player reaction 2</button></li>
                     </ul>
                 </li>
+                <li class="nav-kit"><a href="https://kit.anthonyjctsg.com/" rel="noopener" target="_blank">Make your own game</a></li>
                 <li><a href="https://anthonyjctsg.com/" rel="noopener">About the developer</a></li>
                 <li><a href="https://ctsg-games.itch.io/" rel="noopener" target="_blank" class="nav-itch" title="CTSG Games on itch.io: PC games to download" aria-label="CTSG Games on itch.io"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="#FA5C5C" d="M3.13 1.338C2.08 1.96.02 4.328 0 4.95v1.03c0 1.303 1.22 2.45 2.325 2.45 1.33 0 2.436-1.102 2.436-2.41 0 1.308 1.07 2.41 2.4 2.41 1.328 0 2.362-1.102 2.362-2.41 0 1.308 1.137 2.41 2.466 2.41h.024c1.33 0 2.466-1.102 2.466-2.41 0 1.308 1.034 2.41 2.363 2.41 1.33 0 2.4-1.102 2.4-2.41 0 1.308 1.106 2.41 2.435 2.41C22.78 8.43 24 7.282 24 5.98V4.95c-.02-.62-2.082-2.99-3.13-3.612-3.253-.114-5.508-.134-8.87-.133-3.362 0-7.945.053-8.87.133zm6.376 6.477a2.74 2.74 0 0 1-.468.602c-.5.49-1.19.795-1.947.795a2.786 2.786 0 0 1-1.95-.795c-.182-.178-.32-.37-.446-.59-.127.222-.303.412-.486.59a2.788 2.788 0 0 1-1.95.795c-.092 0-.187-.025-.264-.052-.107 1.113-.152 2.176-.168 2.95v.005l-.006 1.167c.02 2.334-.23 7.564 1.03 8.85 1.952.454 5.545.662 9.15.663 3.605 0 7.198-.21 9.15-.664 1.26-1.284 1.01-6.514 1.03-8.848l-.006-1.167v-.004c-.016-.775-.06-1.838-.168-2.95-.077.026-.172.052-.263.052a2.788 2.788 0 0 1-1.95-.795c-.184-.178-.36-.368-.486-.59-.127.22-.265.412-.447.59a2.786 2.786 0 0 1-1.95.794c-.76 0-1.446-.303-1.948-.793a2.74 2.74 0 0 1-.468-.602 2.738 2.738 0 0 1-.463.602 2.787 2.787 0 0 1-1.95.794h-.16a2.787 2.787 0 0 1-1.95-.793 2.738 2.738 0 0 1-.464-.602zm-2.004 2.59v.002c.795.002 1.5 0 2.373.953.687-.072 1.406-.108 2.125-.107.72 0 1.438.035 2.125.107.873-.953 1.578-.95 2.372-.953.376 0 1.876 0 2.92 2.934l1.123 4.028c.832 2.995-.266 3.068-1.636 3.07-2.03-.075-3.156-1.55-3.156-3.025-1.124.184-2.436.276-3.748.277-1.312 0-2.624-.093-3.748-.277 0 1.475-1.125 2.95-3.156 3.026-1.37-.004-2.468-.077-1.636-3.072l1.122-4.027c1.045-2.934 2.545-2.934 2.92-2.934zM12 12.714c-.002.002-2.14 1.964-2.523 2.662l1.4-.056v1.22c0 .056.56.033 1.123.007.562.026 1.124.05 1.124-.008v-1.22l1.4.055C14.138 14.677 12 12.713 12 12.713z"/></svg><span>itch.io</span></a></li>
                 <li><a href="support/" rel="noopener" target="_blank" class="nav-support">Proud to pay</a></li>
@@ -2349,6 +2356,7 @@
             <details><summary>Are there free shooting games I can play in my browser?</summary><p>Yes. <a href="myblock/myblock.html">My Block</a> is a free third-person shooter where you lead a crew through a gloomy street block, take cover behind barriers and fight rival crews. <a href="ZombieWave.html">Zombie Wave</a> is a free pixel-art zombie shooter where you hold an alley against 15 waves of the undead. Both run in your browser with no download, on desktop or phone.</p></details>
             <details><summary>Is there a free snowball fight game I can play online?</summary><p>Yes. <a href="snowball-squabble/">Snowball Squabble</a> is a free third-person team snowball fight that runs in your browser. Choose one of 30 fighters, wear a team-colour ski mask, hide behind snow mounds and ice castles, hold to wind up a throw and let go, dive-roll under incoming snowballs and pack more snow. In elimination one hit and you're out, and the last team standing wins the round; in capture the flag you steal the other team's flag and carry it back to your castle. It plays on desktop with a keyboard and mouse, or on a phone with touch controls (turn it sideways), with no download and no account.</p></details>
             <details><summary>Is there a free game to learn SQL?</summary><p>Yes. <a href="sql-crime-labs/sql-crime-labs.html">SQL Crime Labs</a> is a free SQL learning game that runs in your browser. You play the lead data analyst at a crime lab and write real SQL queries for 26 cases, from beginner SELECT and WHERE to GROUP BY, joins, CTEs and window functions, then walk your results as a 3D hologram. Each case gives three tries, a clue and a worked solution. The same cases are also written up as <a href="sql-crime-labs/sql-practice-exercises.html">SQL practice exercises with solutions</a>, <a href="sql-crime-labs/sql-join-practice.html">SQL JOIN practice</a> and <a href="sql-crime-labs/sql-window-functions-practice.html">SQL window functions practice</a> pages.</p></details>
+            <details><summary>How can I make my own 3D browser game with AI?</summary><p>Anthony C Johnson sells the AI Game Studio Kit, a $49 download with the skills, guides and studio folder that help your AI build, test and publish a 3D browser game. You describe what you want in plain words and your AI writes the code. It is at <a href="https://kit.anthonyjctsg.com/" rel="noopener">kit.anthonyjctsg.com</a>.</p></details>
             <details><summary>Who makes these games?</summary><p>Anthony C Johnson, an independent game developer in the Houston, Texas area who builds every game solo, start to finish. He is a data specialist and the founder of <a href="https://ctsg-htx.com/" rel="noopener">CTSG</a>, and posts his builds on <a href="https://www.youtube.com/@AnthonyJCTSG" rel="noopener">YouTube as AnthonyJCTSG</a>. More about him is at <a href="https://anthonyjctsg.com/" rel="noopener">anthonyjctsg.com</a>.</p></details>
         </section>
             </div>
@@ -2369,6 +2377,7 @@
     <footer>
         <div class="container">
             <p class="proud">Enjoying the games? <a href="support/" rel="noopener" target="_blank">Proud to pay</a> keeps them free and funds new ones.</p>
+            <p class="proud">Want to make your own? <a href="https://kit.anthonyjctsg.com/" rel="noopener" target="_blank">Get the AI Game Studio Kit</a>.</p>
             <p>&copy; 2026 AnthonyJCTSG. All rights reserved. &middot; <a href="https://anthonyjctsg.online/">anthonyjctsg.online</a> &middot; Made by <a href="https://anthonyjctsg.com/">Anthony C Johnson</a> &middot; <a href="https://ctsg-htx.com/">CTSG</a> &middot; <a href="https://custombiztools.online/">Custom Biz Tools</a> &middot; <a href="https://ctsg-games.itch.io/" rel="noopener">PC games on itch.io</a></p>
         </div>
     </footer>
